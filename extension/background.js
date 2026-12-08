@@ -27,6 +27,8 @@ const collapsedById = new Map();
 
 browser.tabGroups.onCreated.addListener(g => collapsedById.set(g.id, g.collapsed));
 browser.tabGroups.onUpdated.addListener(g => collapsedById.set(g.id, g.collapsed));
+// Also fired for a group that moved in from another window.
+browser.tabGroups.onMoved.addListener(g => collapsedById.set(g.id, g.collapsed));
 browser.tabGroups.onRemoved.addListener(g => collapsedById.delete(g.id));
 
 browser.tabGroups.query({}).then(groups => {
@@ -177,9 +179,19 @@ let pendingView = null;
 function openPopup(view, windowId) {
     pendingView = { ...view, windowId, time: Date.now() };
     browser.browserAction.openPopup({ windowId }).catch(error => {
+        if (popupsIn(windowId).length) {
+            // Firefox opens no popup while another one is open. When that is
+            // the Groupies popup, it switches to the new view instead.
+            browser.runtime.sendMessage({ type: 'new-view', windowId }).catch(() => {});
+            return;
+        }
         pendingView = null;
         console.error('Groupies: could not open the popup.', error);
     });
+}
+
+function popupsIn(windowId) {
+    return browser.extension.getViews({ type: 'popup', windowId });
 }
 
 function takePendingView(windowId) {
@@ -228,29 +240,37 @@ async function commandFromMenu(command, windowId) {
 // commands.update() accepts any well-formed shortcut, including ones Firefox or
 // the desktop already uses, and then the key never reaches the extension. After
 // a change the options page asks for one test press. That press is reported
-// back to the page instead of running the command.
+// back to the page instead of running the command, but only a press on the
+// page itself, and only while it is open: anywhere else the shortcut works.
 
-let verifying = null;
+let verifying = null;  // { command, port, tabId }
 
-function startVerification(command) {
-    clearTimeout(verifying?.timer);
-    verifying = command
-        ? { command, timer: setTimeout(() => { verifying = null; }, 30000) }
-        : null;
-}
+browser.runtime.onConnect.addListener(port => {
+    if (port.name !== 'options') return;
+    port.onMessage.addListener(message => {
+        if (message.type !== 'verify') return;
+        verifying = message.command
+            ? { command: message.command, port, tabId: port.sender.tab?.id }
+            : null;
+    });
+    port.onDisconnect.addListener(() => {
+        if (verifying?.port === port) verifying = null;
+    });
+});
 
-function verified(command) {
+function verified(command, tab) {
     if (verifying?.command !== command) return false;
-    clearTimeout(verifying.timer);
+    if (tab && tab.id !== verifying.tabId) return false;
+    const { port } = verifying;
     verifying = null;
-    browser.runtime.sendMessage({ type: 'verified', command }).catch(() => {});
+    port.postMessage({ type: 'verified', command });
     return true;
 }
 
 // ─── Wiring ───────────────────────────────────────────────────────────────────
 
 browser.commands.onCommand.addListener((command, tab) => {
-    if (verified(command) || !tab) return;
+    if (verified(command, tab) || !tab) return;
 
     const step = plan(command, tab);
     if (!step) return;
@@ -265,6 +285,9 @@ browser.commands.onCommand.addListener((command, tab) => {
 
     if (step.action === 'create' && settings.askName) {
         openPopup({ mode: 'name', created: done }, tab.windowId);
+    } else {
+        // A popup left open would show the groups as they were before.
+        for (const popup of popupsIn(tab.windowId)) popup.close();
     }
 });
 
@@ -277,15 +300,16 @@ browser.runtime.onMessage.addListener(message => {
             const view = takePendingView(message.windowId) ?? { mode: 'menu' };
             return popupContext(message.windowId, view);
         }
+        case 'take-view': {
+            const view = takePendingView(message.windowId);
+            return view ? popupContext(message.windowId, view) : Promise.resolve(null);
+        }
         case 'context':
             return popupContext(message.windowId, message.view);
         case 'command':
             return commandFromMenu(message.command, message.windowId);
         case 'action':
             return runAction(message.step).then(result => result ?? null);
-        case 'verify':
-            startVerification(message.command);
-            return Promise.resolve();
     }
     return undefined;
 });

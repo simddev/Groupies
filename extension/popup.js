@@ -61,6 +61,21 @@ async function load(view) {
     await show();
 }
 
+// A shortcut pressed while this popup is open: Firefox opens no second popup,
+// so this one shows what the shortcut asked for.
+async function takeNewView(windowId) {
+    if (ctx?.windowId !== windowId) return;
+    try {
+        const next = await send({ type: 'take-view', windowId });
+        if (!next) return;
+        ctx = next;
+        input.value = '';
+        await show();
+    } catch (error) {
+        showError(error);
+    }
+}
+
 function show() {
     const { mode } = ctx.view;
     if (mode === 'menu') return showMenu();
@@ -255,7 +270,7 @@ function renderSwatches(current, onPick) {
 
     box.onkeydown = e => {
         const step = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 }[e.key];
-        if (!step) return;
+        if (!step || withModifier(e)) return;
         e.preventDefault();
         e.stopPropagation();
         const next = COLORS[(COLORS.indexOf(current) + step + COLORS.length) % COLORS.length];
@@ -349,6 +364,12 @@ async function choose(index) {
 
 // ─── Keys ─────────────────────────────────────────────────────────────────────
 
+// Arrows with Alt, Ctrl or Command are shortcuts, two of the defaults among
+// them. Leave those to Firefox, so they work while the popup is open too.
+function withModifier(e) {
+    return e.altKey || e.ctrlKey || e.metaKey;
+}
+
 function enter() {
     if (!$('list').hidden) choose(selected);
     else onEnter?.();
@@ -366,7 +387,7 @@ document.addEventListener('keydown', e => {
         else enter();
         return;
     }
-    if ($('list').hidden) return;
+    if ($('list').hidden || withModifier(e)) return;
     if (e.key === 'ArrowDown') {
         e.preventDefault();
         moveSelection(1);
@@ -389,4 +410,8 @@ $('options-link').addEventListener('click', e => {
     window.close();
 });
 
-init();
+const ready = init();
+
+browser.runtime.onMessage.addListener(message => {
+    if (message.type === 'new-view') ready.then(() => takeNewView(message.windowId));
+});

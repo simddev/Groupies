@@ -236,6 +236,19 @@ def move_picker_arrow_keys(s):
 
 
 @test
+def shortcut_pressed_in_the_open_popup(s):
+    # Keys go to the popup first, as they would with a real keyboard. Alt+
+    # Shift+Down is the Expand shortcut there too, not a step down the list.
+    s.setup('A* G{B} H~{C}')
+    state = s.js("command('move-to-group'); await waitForPopup();"
+                 "popupBrowser().focus(); await sleep(200);"
+                 "press('ArrowDown', ['Alt', 'Shift']);"
+                 "const state = await waitForPopup(s => s.title === 'Expand a group');"
+                 "await popupKeys('Escape'); await waitForPopupClosed(); return state;")
+    assert state['list'] == ['>H1 tab'], state
+
+
+@test
 def move_picker_moves_a_tab_between_groups(s):
     s.setup('G{A B*} H{C}')
     s.js("command('move-to-group'); await waitForPopup(); await popupKeys('Enter');"
@@ -377,6 +390,44 @@ def popup_opens_quickly(s):
         raise AssertionError('the popup took more than 3 s to show its list')
 
 
+@test
+def picker_shortcut_while_the_popup_is_open(s):
+    # Firefox opens no second popup, so the open one switches over.
+    s.setup('A* G{B} H~{C}')
+    s.js("command('move-to-group'); await waitForPopup();"
+         "command('expand-group');"
+         "await waitForPopup(s => s.title === 'Expand a group');"
+         "await popupKeys('Enter');"
+         "await until(() => !gBrowser.tabGroups.find(g => g.label === 'H').collapsed, 'expand');"
+         "await waitForPopupClosed();")
+    s.expect('A* G{B} H{C}')
+
+
+@test
+def new_group_shortcut_while_the_menu_is_open(s):
+    s.js("await setOption('askName', true);")
+    s.setup('A B*')
+    s.js("const { ExtensionParent } = ChromeUtils.importESModule('resource://gre/modules/ExtensionParent.sys.mjs');"
+         "ExtensionParent.apiManager.global.browserActionFor(ext).triggerAction(win);"
+         "await waitForPopup(s => s.title === 'Groupies');"
+         "command('new-group');"
+         "await waitForPopup(s => s.title === 'Name the new group');"
+         "await popupKeys('Later', 'Enter'); await waitForPopupClosed();"
+         "await until(() => gBrowser.tabGroups[0]?.label === 'Later', 'title');")
+    s.expect('A Later{B*}')
+
+
+@test
+def direct_shortcut_closes_an_open_popup(s):
+    # The list in the popup would be out of date.
+    s.setup('G{A* B} H{C}')
+    s.js("command('move-to-group'); await waitForPopup();"
+         "command('collapse-group');"
+         "await until(() => gBrowser.tabGroups[0].collapsed, 'collapse');"
+         "await waitForPopupClosed();")
+    s.expect('G~{A* B} H{C}')
+
+
 # ── Naming a new group ──────────────────────────────────────────────────────
 
 @test
@@ -406,14 +457,29 @@ def new_group_color_from_the_keyboard(s):
 # ── Real key presses ────────────────────────────────────────────────────────
 
 @test
-def default_shortcut_keys_work(s):
+def every_default_shortcut_arrives(s):
+    # On Windows and Linux, Alt with a letter that is a menu's access key
+    # opens that menu, even with Shift held, and the shortcut never arrives:
+    # Alt+Shift+E opens the Edit menu.
     s.js("await setOption('askName', false);")
-    s.setup('A B*')
-    s.js("gBrowser.selectedBrowser.focus(); await sleep(100); shortcut('Alt+Shift+N');"
-         "await until(() => gBrowser.tabGroups.length === 1, 'a group from Alt+Shift+N');"
-         "shortcut('Alt+Shift+C');"
-         "await until(() => gBrowser.tabGroups[0].collapsed, 'collapse from Alt+Shift+C');")
-    s.expect('A ~{B*}')
+    cases = [
+        ('Alt+Shift+N', 'A B*', 'gBrowser.tabGroups.length === 1', 'A {B*}'),
+        ('Alt+Shift+M', 'A* G{B}', 'popupOpen()', 'A* G{B}'),
+        ('Alt+Shift+R', 'G{A* B}', '!tab("A").group', 'A* G{B}'),
+        ('Alt+Shift+Up', 'G{A* B}', 'gBrowser.tabGroups[0].collapsed', 'G~{A* B}'),
+        ('Alt+Shift+Down', 'G~{A* B}', '!gBrowser.tabGroups[0].collapsed', 'G{A* B}'),
+        ('Alt+Shift+U', 'G{A* B} C', '!gBrowser.tabGroups.length', 'A* B C'),
+        ('Alt+Shift+W', 'G{A* B} C', '!gBrowser.tabGroups.length', 'C*'),
+    ]
+    defaults = s.js("return Object.fromEntries((await ext.shortcuts.allCommands())"
+                    ".map(c => [c.name, c.shortcut]));")
+    assert sorted(k for k, *_ in cases) == sorted(v for v in defaults.values() if v), defaults
+    for keys, spec, check, after in cases:
+        s.setup(spec)
+        menus = s.js("gBrowser.selectedBrowser.focus(); await sleep(150); shortcut(args[0]);"
+                     f"try {{ await until(() => {check}, args[0]); }} catch (e) {{}}"
+                     "const menus = openMenus(); closePopups(); await sleep(200); return menus;", keys)
+        s.expect(after, f'{keys} (open menus: {menus})')
 
 
 # ── Menu ────────────────────────────────────────────────────────────────────
@@ -494,9 +560,9 @@ def options_backspace_removes_and_reset_restores(s):
          "await optWait('Collapse', r => r.shortcut === 'Not set', 'Not set');")
     assert s.js("return currentShortcut('collapse-group');") == ''
     row = s.js(f"await optClick('.reset', {COLLAPSE_ROW});"
-               "return await optWait('Collapse', r => r.shortcut === 'Alt+Shift+C', 'the default');")
+               "return await optWait('Collapse', r => r.shortcut === 'Alt+Shift+Up', 'the default');")
     assert not row['reset'], 'Reset still offered for the default'
-    assert s.js("return currentShortcut('collapse-group');") == 'Alt+Shift+C'
+    assert s.js("return currentShortcut('collapse-group');") == 'Alt+Shift+Up'
 
 
 @test
@@ -510,6 +576,45 @@ def options_warns_about_a_shortcut_firefox_keeps(s):
                "shortcut('Ctrl+Shift+B');"
                "return await optWait('Collapse', r => r.status.startsWith('Nothing arrived'), 'the warning');")
     assert row['kind'] == 'error', row
+    s.js("await ext.shortcuts.resetCommand('collapse-group');")
+
+
+@test
+def options_test_press_only_counts_on_the_settings_page(s):
+    # While the page waits for the test press, the shortcut still works in
+    # every other tab.
+    s.setup('A G{B* C}')
+    s.js("await openOptions();"
+         f"await optClick('.shortcut', {COLLAPSE_ROW});"
+         "await optWait('Collapse', r => r.recording, 'recording');"
+         "shortcut('Ctrl+Alt+K');"
+         "await optWait('Collapse', r => r.status.startsWith('Saved'), 'saved');"
+         "gBrowser.selectedTab = tab('B'); gBrowser.selectedBrowser.focus(); await sleep(200);"
+         "shortcut('Ctrl+Alt+K');"
+         "await until(() => gBrowser.tabGroups[0].collapsed, 'collapse in another tab');")
+    s.js("await ext.shortcuts.resetCommand('collapse-group');")
+
+
+@test
+def options_test_press_ends_with_the_page(s):
+    # Reloaded or closed, the page no longer waits for its test press, and
+    # the next press does its job even in the same tab.
+    s.setup('A*')
+    s.js("const page = await openOptions();"
+         "gBrowser.addTabGroup([page], { label: 'S' }); await sleep(300);"
+         f"await optClick('.shortcut', {COLLAPSE_ROW});"
+         "await optWait('Collapse', r => r.recording, 'recording');"
+         "shortcut('Ctrl+Alt+K');"
+         "await optWait('Collapse', r => r.status.startsWith('Saved'), 'saved');"
+         "page.linkedBrowser.reload(); await sleep(800);"
+         "for (let i = 0; ; i++) {"
+         "  try { if ((await optState()).rows.length === 8) break; } catch (e) {}"
+         "  if (i > 50) throw new Error('the page did not load again');"
+         "  await sleep(100);"
+         "}"
+         "page.linkedBrowser.focus(); await sleep(200);"
+         "shortcut('Ctrl+Alt+K');"
+         "await until(() => gBrowser.tabGroups[0].collapsed, 'collapse on the reloaded page');")
     s.js("await ext.shortcuts.resetCommand('collapse-group');")
 
 

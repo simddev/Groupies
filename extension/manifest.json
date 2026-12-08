@@ -53,11 +53,11 @@
       "description": "Take the current tab out of its group"
     },
     "collapse-group": {
-      "suggested_key": { "default": "Alt+Shift+C" },
+      "suggested_key": { "default": "Alt+Shift+Up" },
       "description": "Collapse a group"
     },
     "expand-group": {
-      "suggested_key": { "default": "Alt+Shift+E" },
+      "suggested_key": { "default": "Alt+Shift+Down" },
       "description": "Expand a group"
     },
     "ungroup": {

@@ -8,11 +8,12 @@ const platform = browser.runtime.getPlatformInfo().then(info => info.os);
 // string means Command and MacCtrl means Control; show them the way the
 // rest of macOS does.
 const MAC_SYMBOLS = { MacCtrl: '⌃', Alt: '⌥', Shift: '⇧', Command: '⌘', Ctrl: '⌘' };
+const MAC_KEYS = { Up: '↑', Down: '↓', Left: '←', Right: '→' };
 
 function formatShortcut(shortcut, os) {
     if (!shortcut) return '';
     if (os !== 'mac') return shortcut;
     const parts = shortcut.split('+');
     const key = parts.pop();
-    return parts.map(p => MAC_SYMBOLS[p] ?? p).join('') + key;
+    return parts.map(p => MAC_SYMBOLS[p] ?? p).join('') + (MAC_KEYS[key] ?? key);
 }

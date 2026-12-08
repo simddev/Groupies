@@ -242,7 +242,10 @@ async function resetShortcut(name) {
 //
 // Firefox saves any well-formed shortcut, even one it or the desktop already
 // uses, and then the key never reaches the extension. The background reports
-// the next press of the command instead of running it.
+// the next press of the command on this page instead of running it. It stops
+// waiting for one when the page closes, as the port closes with it.
+
+const port = browser.runtime.connect({ name: 'options' });
 
 function askForTestPress(name, shortcut) {
     stopTest();
@@ -254,17 +257,17 @@ function askForTestPress(name, shortcut) {
             + 'probably using it for something else, so pick another one.', 'error');
     }, TEST_PRESS_WAIT);
     testing = { name, timer };
-    browser.runtime.sendMessage({ type: 'verify', command: name });
+    port.postMessage({ type: 'verify', command: name });
 }
 
 function stopTest() {
     if (!testing) return;
     clearTimeout(testing.timer);
     testing = null;
-    browser.runtime.sendMessage({ type: 'verify', command: null });
+    port.postMessage({ type: 'verify', command: null });
 }
 
-browser.runtime.onMessage.addListener(message => {
+port.onMessage.addListener(message => {
     if (message.type !== 'verified' || testing?.name !== message.command) return;
     clearTimeout(testing.timer);
     testing = null;

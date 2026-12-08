@@ -268,12 +268,21 @@ function press(key, modifiers = []) {
   for (const m of [...modifiers].reverse()) tip.keyup(ev(m));
 }
 
-// Shortcut string, e.g. "Alt+Shift+N", pressed as keys.
+// Shortcut string, e.g. "Alt+Shift+N" or "Alt+Shift+Up", pressed as keys.
 function shortcut(s) {
   const parts = s.split('+');
   const key = parts.pop();
   const mods = parts.map(p => ({ Ctrl: 'Control', Alt: 'Alt', Shift: 'Shift' }[p]));
-  press(mods.includes('Shift') ? key.toUpperCase() : key.toLowerCase(), mods);
+  const arrow = { Up: 'ArrowUp', Down: 'ArrowDown', Left: 'ArrowLeft', Right: 'ArrowRight' }[key];
+  if (arrow) press(arrow, mods);
+  else press(mods.includes('Shift') ? key.toUpperCase() : key.toLowerCase(), mods);
+}
+
+// Menus of the menu bar that are open: Alt with a letter opens the one that
+// has the letter as its access key, before any shortcut sees the key.
+function openMenus() {
+  return [...win.document.querySelectorAll('#main-menubar > menu')]
+    .filter(m => m.open).map(m => m.id);
 }
 
 // ── Options page ──

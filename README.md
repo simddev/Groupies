@@ -15,8 +15,8 @@ mouse. Works in Firefox and LibreWolf.
 | **Alt+Shift+N** | Create a group from the current tab |
 | **Alt+Shift+M** | Move the current tab to a group |
 | **Alt+Shift+R** | Take the current tab out of its group |
-| **Alt+Shift+C** | Collapse a group |
-| **Alt+Shift+E** | Expand a group |
+| **Alt+Shift+Up** | Collapse a group |
+| **Alt+Shift+Down** | Expand a group |
 | **Alt+Shift+U** | Close a group but keep its tabs |
 | **Alt+Shift+W** | Close a group and its tabs |
 
@@ -40,8 +40,8 @@ groups opens instead:
 Move to group always opens the list, with every group of the window except
 the tab's own. Below the groups:
 
-- **New group** moves the tab into a new group. Type a name that no group has
-  and press **Enter** to create the group with that name.
+- **New group** moves the tab into a new group. When no group matches what
+  you typed, **Enter** creates the new group with that name.
 - **Take the tab out of its group** is there when the tab is in a group.
 
 Tabs selected with **Ctrl**+click (**⌘**+click on macOS) or **Shift**+click in
@@ -64,9 +64,12 @@ when creating a group** in the settings.
 they are, in the same order.
 
 **Close a group and its tabs** closes every tab of the group. Firefox keeps a
-group whose tabs close together like this, so **Ctrl+Shift+T** brings it back
-with all its tabs. If the group holds every tab of the window, Groupies leaves
-a new tab behind so the window stays open, like Firefox's own Delete Group.
+group whose tabs all close together, just as when you select them and close
+them yourself: **Ctrl+Shift+T** brings it back with all its tabs, and it is
+listed under Recent tab groups in the tab list at the end of the tab strip
+until you reopen it or delete it there. If the group holds every tab of the
+window, Groupies leaves a new tab behind so the window stays open, like
+Firefox's own Delete Group.
 
 ### Toolbar button
 
@@ -79,18 +82,19 @@ Groupies from there to keep the button on the toolbar.
 
 Open the settings with **Settings** in the Groupies menu, or in `about:addons`
 from the **...** menu of Groupies → Preferences (Options on Windows). Click a
-shortcut and press the keys you want instead. **Backspace** removes the shortcut, **Esc** cancels, and
-**Reset** goes back to the default.
+shortcut and press the keys you want instead. **Backspace** removes the
+shortcut, **Esc** cancels, and **Reset** goes back to the default.
 
 Firefox's rules for extension shortcuts apply: include **Ctrl** or **Alt**
 (**⌘**, **⌃** or **⌥** on macOS) and use at most two modifier keys. Function
 keys work on their own.
 
-After a change, Groupies asks you to press the new shortcut once. Firefox
-saves any well-formed shortcut, even one that Firefox itself or your desktop
-already uses, and such a shortcut never reaches the extension. The test press
-shows whether it does. If nothing arrives within ten seconds, the settings
-page says so, and it is best to pick another combination.
+After a change, Groupies asks you to press the new shortcut once, on the
+settings page. Firefox saves any well-formed shortcut, even one that Firefox
+itself or your desktop already uses, and such a shortcut never reaches the
+extension. The test press shows whether it does. If nothing arrives within ten
+seconds, the settings page says so, and it is best to pick another
+combination. In any other tab the shortcut does its job as usual.
 
 Firefox's own editor works as well: `about:addons` → gear icon → Manage
 Extension Shortcuts.
@@ -155,6 +159,13 @@ settings page. They need Python 3.8 or newer and no other packages.
 - **Some shortcuts never arrive.** Firefox and the desktop keep certain key
   combinations for themselves. The settings page catches these with its test
   press, but only when you change a shortcut there.
+
+- **Menu letters come first.** On Windows and Linux, **Alt** with a letter
+  opens the menu bar menu that has that letter underlined, even with **Shift**
+  held. In English these are F, E, V, S, B, T and H, which no default uses,
+  but other languages underline other letters: in French, for example,
+  **Alt+Shift+N** and **Alt+Shift+M** open menus. If a shortcut opens a menu
+  instead of doing its job, give it another key in the settings.
 
 ## Project structure
 
