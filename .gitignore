@@ -1,0 +1,16 @@
+### Python ###
+__pycache__/
+*.pyc
+
+### Editors ###
+.idea/
+.vscode/
+*.iml
+
+### Mac OS ###
+.DS_Store
+
+### Project-specific ###
+web-ext-artifacts/
+*.xpi
+amo_upload.py

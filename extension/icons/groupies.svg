@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <title>Groupies</title>
+
+  <!-- A tab group as Firefox draws it: the colored label, the tabs, and the
+       line in the group's color running underneath. Every edge is on an even
+       unit, which is a whole pixel at the 16 px toolbar size; odd units land
+       on half pixels there and blur. -->
+
+  <rect x="0" y="8" width="8" height="10" rx="3" fill="#EA580C"/>
+
+  <rect x="10" y="4" width="10" height="18" rx="2.5" fill="#3B82F6"/>
+  <rect x="22" y="4" width="10" height="18" rx="2.5" fill="#3B82F6"/>
+
+  <rect x="0" y="24" width="32" height="4" rx="2" fill="#EA580C"/>
+</svg>

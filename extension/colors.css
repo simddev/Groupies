@@ -1,0 +1,47 @@
+/* Shared by the popup and the options page. */
+
+:root {
+  color-scheme: light dark;
+
+  --bg: light-dark(#ffffff, #2b2a33);
+  --fg: light-dark(#15141a, #fbfbfe);
+  --muted: light-dark(#5b5b66, #bfbfc9);
+  --line: light-dark(#e0e0e6, #4a4953);
+  --hover: light-dark(#f0f0f4, #3a3944);
+  --selected: light-dark(#dfe9fd, #34405b);
+  --accent: light-dark(#0061e0, #00ddff);
+  --ok: light-dark(#017a40, #54ffbd);
+  --error: light-dark(#c50042, #ff9aa2);
+  --key-bg: light-dark(#f0f0f4, #23222b);
+
+  /* Firefox's own tab group colors, so the dots match the tab strip. */
+  --group-blue:   light-dark(oklch(62% 0.24 260), oklch(76% 0.2 260));
+  --group-purple: light-dark(oklch(62% 0.21 315), oklch(76% 0.17 315));
+  --group-cyan:   light-dark(oklch(62% 0.21 205), oklch(76% 0.14 205));
+  --group-orange: light-dark(oklch(65% 0.21 50), oklch(79% 0.17 50));
+  --group-yellow: light-dark(oklch(65% 0.24 90), oklch(79% 0.2 90));
+  --group-pink:   light-dark(oklch(62% 0.21 360), oklch(76% 0.17 360));
+  --group-green:  light-dark(oklch(62% 0.21 145), oklch(76% 0.17 145));
+  --group-grey:   light-dark(#515054, #949297);
+  --group-red:    light-dark(oklch(62% 0.21 15), oklch(76% 0.17 15));
+}
+
+.color-blue   { --group: var(--group-blue); }
+.color-purple { --group: var(--group-purple); }
+.color-cyan   { --group: var(--group-cyan); }
+.color-orange { --group: var(--group-orange); }
+.color-yellow { --group: var(--group-yellow); }
+.color-pink   { --group: var(--group-pink); }
+.color-green  { --group: var(--group-green); }
+.color-grey   { --group: var(--group-grey); }
+.color-red    { --group: var(--group-red); }
+
+kbd {
+  font-family: inherit;
+  font-size: 11px;
+  background: var(--key-bg);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 1px 5px;
+  white-space: nowrap;
+}

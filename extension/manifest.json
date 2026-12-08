@@ -1,0 +1,83 @@
+{
+  "manifest_version": 2,
+  "name": "Groupies",
+  "version": "0.1.0",
+  "description": "Keyboard shortcuts for Firefox tab groups. Create, collapse, expand, ungroup and close groups, and move tabs in and out of them without touching the mouse.",
+
+  "permissions": [
+    "tabGroups",
+    "storage"
+  ],
+
+  "background": {
+    "scripts": ["background.js"],
+    "persistent": true
+  },
+
+  "icons": {
+    "16": "icons/groupies.svg",
+    "32": "icons/groupies.svg",
+    "48": "icons/groupies.svg",
+    "96": "icons/groupies.svg",
+    "128": "icons/groupies.svg"
+  },
+
+  "browser_action": {
+    "default_title": "Groupies",
+    "default_popup": "popup.html",
+    "default_icon": {
+      "16": "icons/groupies.svg",
+      "32": "icons/groupies.svg"
+    }
+  },
+
+  "options_ui": {
+    "page": "options.html",
+    "open_in_tab": true
+  },
+
+  "commands": {
+    "_execute_browser_action": {
+      "description": "Open the Groupies menu"
+    },
+    "new-group": {
+      "suggested_key": { "default": "Alt+Shift+N" },
+      "description": "Create a group from the current tab"
+    },
+    "move-to-group": {
+      "suggested_key": { "default": "Alt+Shift+M" },
+      "description": "Move the current tab to a group"
+    },
+    "remove-from-group": {
+      "suggested_key": { "default": "Alt+Shift+R" },
+      "description": "Take the current tab out of its group"
+    },
+    "collapse-group": {
+      "suggested_key": { "default": "Alt+Shift+C" },
+      "description": "Collapse a group"
+    },
+    "expand-group": {
+      "suggested_key": { "default": "Alt+Shift+E" },
+      "description": "Expand a group"
+    },
+    "ungroup": {
+      "suggested_key": { "default": "Alt+Shift+U" },
+      "description": "Close a group but keep its tabs"
+    },
+    "close-group": {
+      "suggested_key": { "default": "Alt+Shift+W" },
+      "description": "Close a group and its tabs"
+    }
+  },
+
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "groupies@localhost",
+      "strict_min_version": "142.0",
+      "data_collection_permissions": {
+        "required": ["none"],
+        "optional": []
+      }
+    }
+  }
+}

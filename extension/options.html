@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Groupies</title>
+  <link rel="icon" href="icons/groupies.svg">
+  <link rel="stylesheet" href="colors.css">
+  <link rel="stylesheet" href="options.css">
+</head>
+<body>
+  <main>
+    <header>
+      <img src="icons/groupies.svg" alt="">
+      <div>
+        <h1>Groupies</h1>
+        <p>Keyboard shortcuts for Firefox tab groups.</p>
+      </div>
+    </header>
+
+    <section>
+      <h2>Shortcuts</h2>
+      <p class="note">
+        Click a shortcut and press the keys you want instead.
+        <kbd>Backspace</kbd> removes it, <kbd>Esc</kbd> cancels.
+      </p>
+      <div id="shortcuts"></div>
+      <p class="note">
+        Firefox has its own editor for extension shortcuts as well.
+        <button id="firefox-editor" type="button" class="link">Open it</button>
+      </p>
+    </section>
+
+    <section>
+      <h2>How the shortcuts pick a group</h2>
+      <p class="note">
+        Collapse, expand and both kinds of close act on the group of the current tab.
+        When that is not possible, for example because the tab is not in a group,
+        a list of the window's groups opens so you can pick one with the arrow keys
+        and <kbd>Enter</kbd>. Typing filters the list.
+      </p>
+      <p class="note">
+        Moving tabs always opens the list. Type a name that does not exist yet and
+        press <kbd>Enter</kbd> to move the tab into a new group with that name.
+        Tabs you have selected with <kbd>Ctrl</kbd>+click move together.
+      </p>
+    </section>
+
+    <section>
+      <h2>Options</h2>
+      <label class="check">
+        <input id="askName" type="checkbox">
+        Ask for a name and color when creating a group
+      </label>
+    </section>
+  </main>
+
+  <script src="shared.js"></script>
+  <script src="options.js"></script>
+</body>
+</html>

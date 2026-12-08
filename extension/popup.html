@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <link rel="stylesheet" href="colors.css">
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body class="loading">
+  <header>
+    <img src="icons/groupies.svg" alt="">
+    <h1 id="title">Groupies</h1>
+  </header>
+
+  <div id="input-row">
+    <input id="input" type="text" autocomplete="off" spellcheck="false" autofocus>
+  </div>
+
+  <ul id="list" role="listbox" hidden></ul>
+
+  <div id="swatches" role="radiogroup" aria-label="Color" hidden></div>
+
+  <p id="message" hidden></p>
+
+  <footer>
+    <span id="hint"></span>
+    <a id="options-link" href="#" hidden>Settings</a>
+  </footer>
+
+  <script src="shared.js"></script>
+  <script src="popup.js"></script>
+</body>
+</html>
