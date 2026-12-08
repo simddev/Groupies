@@ -1,0 +1,187 @@
+# Groupies
+
+<p align="center">
+  <img src="docs/popups.png" alt="Groupies popups - moving a tab to a group, naming a new group, and the menu" width="860">
+</p>
+
+Keyboard shortcuts for Firefox tab groups. Create, collapse, expand, ungroup
+and close groups, and move tabs in and out of them, without touching the
+mouse. Works in Firefox and LibreWolf.
+
+## What it does
+
+| Default shortcut | Action |
+|---|---|
+| **Alt+Shift+N** | Create a group from the current tab |
+| **Alt+Shift+M** | Move the current tab to a group |
+| **Alt+Shift+R** | Take the current tab out of its group |
+| **Alt+Shift+C** | Collapse a group |
+| **Alt+Shift+E** | Expand a group |
+| **Alt+Shift+U** | Close a group but keep its tabs |
+| **Alt+Shift+W** | Close a group and its tabs |
+
+Every shortcut can be changed or removed, and there is one more without a
+default: **Open the Groupies menu**.
+
+### The current group, or a list
+
+Collapse, expand and both kinds of close act straight away on the group of
+the current tab. When that is not possible, because the tab is not in a group
+or its group is already collapsed or expanded, a small list of the window's
+groups opens instead:
+
+- Type to filter it, **Up**/**Down** to move, **Enter** to choose, **Esc** to close.
+- Collapse lists the expanded groups, Expand the collapsed ones.
+- Groups appear in tab strip order, with their color and number of tabs. A
+  hollow dot marks a collapsed group.
+
+### Moving tabs
+
+Move to group always opens the list, with every group of the window except
+the tab's own. Below the groups:
+
+- **New group** moves the tab into a new group. Type a name that no group has
+  and press **Enter** to create the group with that name.
+- **Take the tab out of its group** is there when the tab is in a group.
+
+Tabs selected with **Ctrl**+click (**⌘**+click on macOS) or **Shift**+click in
+the tab strip go together. The same goes for creating a group and taking tabs
+out of their groups.
+
+### New groups
+
+A new group starts where the tab is, the way Firefox's own Add Tab to New
+Group does it. Groupies then asks for a name and a color: type the name, press
+**Tab** to get to the colors, choose one with the arrow keys and press
+**Enter**. Both apply as you go, so **Esc** keeps what you have so far.
+
+To create groups without the question, turn off **Ask for a name and color
+when creating a group** in the settings.
+
+### Closing groups
+
+**Close a group but keep its tabs** ungroups the tabs and leaves them where
+they are, in the same order.
+
+**Close a group and its tabs** closes every tab of the group. Firefox keeps a
+group whose tabs close together like this, so **Ctrl+Shift+T** brings it back
+with all its tabs. If the group holds every tab of the window, Groupies leaves
+a new tab behind so the window stays open, like Firefox's own Delete Group.
+
+### Toolbar button
+
+The Groupies button lists all the actions with their shortcuts. **Up**/**Down**
+and **Enter** run one, and **Settings** at the bottom opens the settings.
+Firefox puts new extensions in the Extensions menu (the puzzle piece); pin
+Groupies from there to keep the button on the toolbar.
+
+## Changing the shortcuts
+
+Open the settings with **Settings** in the Groupies menu, or in `about:addons`
+from the **...** menu of Groupies → Preferences (Options on Windows). Click a
+shortcut and press the keys you want instead. **Backspace** removes the shortcut, **Esc** cancels, and
+**Reset** goes back to the default.
+
+Firefox's rules for extension shortcuts apply: include **Ctrl** or **Alt**
+(**⌘**, **⌃** or **⌥** on macOS) and use at most two modifier keys. Function
+keys work on their own.
+
+After a change, Groupies asks you to press the new shortcut once. Firefox
+saves any well-formed shortcut, even one that Firefox itself or your desktop
+already uses, and such a shortcut never reaches the extension. The test press
+shows whether it does. If nothing arrives within ten seconds, the settings
+page says so, and it is best to pick another combination.
+
+Firefox's own editor works as well: `about:addons` → gear icon → Manage
+Extension Shortcuts.
+
+## Requirements
+
+- Firefox 142 or newer, or LibreWolf. Desktop only, as Firefox for Android has
+  no tab groups.
+- Tab groups turned on. They are on by default. If the tab context menu has no
+  Add Tab to New Group, set `browser.tabs.groups.enabled` to `true` in
+  `about:config`.
+
+## Installation
+
+Install Groupies from
+[Firefox Add-ons](https://addons.mozilla.org/firefox/addon/groupies/).
+
+To use it in private windows, allow it there: `about:addons` → Groupies →
+Run in Private Windows → Allow.
+
+> **Developers:** you can load the extension without installing it by going to
+> `about:debugging` → This Firefox → Load Temporary Add-on and selecting
+> `extension/manifest.json`. Temporary add-ons are removed when the browser
+> closes.
+
+## Building and testing
+
+There is no build step. The `extension` folder is the extension as it gets
+installed.
+
+```bash
+# End-to-end tests in a headless LibreWolf or Firefox
+python3 tests/run.py
+
+# Only the tests whose names contain one of the words
+python3 tests/run.py picker options
+
+# Regenerate the screenshots in docs/ (needs Pillow)
+python3 tests/screenshots.py
+
+# Lint the extension the way addons.mozilla.org checks it
+npx web-ext lint --source-dir extension
+```
+
+The tests start the browser with a fresh profile and the extension installed
+as a temporary add-on, then drive it over Marionette with real key presses:
+the shortcuts themselves, typing in the popup, and recording shortcuts on the
+settings page. They need Python 3.8 or newer and no other packages.
+`GROUPIES_BROWSER` picks the browser binary; by default it is `librewolf`, or
+`firefox`, from `PATH`.
+
+## Known limitations
+
+- **One-tab groups come back as a tab.** Firefox keeps a group closed with its
+  tabs only if it had two or more tabs. **Ctrl+Shift+T** brings back a
+  one-tab group as a plain tab.
+
+- **No closed groups in private windows.** Firefox does not keep tab groups
+  from private windows, so a group closed there cannot be brought back as a
+  group.
+
+- **Some shortcuts never arrive.** Firefox and the desktop keep certain key
+  combinations for themselves. The settings page catches these with its test
+  press, but only when you change a shortcut there.
+
+## Project structure
+
+```
+extension/              The WebExtension, installed as it is
+  manifest.json         MV2 manifest; extension ID: groupies@localhost
+  background.js         Shortcuts, group actions, and what the popup shows
+  popup.html/.js/.css   The group list, the name and color form, and the menu
+  options.html/.js/.css Settings page: shortcut recorder and options
+  shared.js             Shortcut display, shared by the popup and settings
+  colors.css            Theme colors and Firefox's tab group colors
+  icons/groupies.svg    Icon
+
+tests/                  End-to-end tests, Python with no packages to install
+  run.py                The test suite
+  helpers.js            Browser-side helpers the tests run with
+  marionette.py         Minimal Marionette client
+  screenshots.py        Regenerates the images in docs/
+
+docs/                   Screenshots for this README and the add-on listing
+```
+
+## License
+
+GNU General Public License v3 - see [LICENSE](LICENSE).
+
+## Issues
+
+Bug reports and ideas are welcome in the
+[GitHub issues](https://github.com/simddev/Groupies/issues).
