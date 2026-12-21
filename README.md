@@ -5,8 +5,8 @@
 </p>
 
 Keyboard shortcuts for Firefox tab groups. Create, collapse, expand, ungroup
-and close groups, and move tabs in and out of them, without touching the
-mouse. Works in Firefox and LibreWolf.
+and close groups, jump between them, and move tabs in and out of them, without
+touching the mouse. Works in Firefox and LibreWolf.
 
 ## What it does
 
@@ -19,9 +19,28 @@ mouse. Works in Firefox and LibreWolf.
 | **Alt+Shift+Down** | Expand a group |
 | **Alt+Shift+U** | Close a group but keep its tabs |
 | **Alt+Shift+W** | Close a group and its tabs |
+| **Alt+Shift+1** to **8** | Collapse or expand group 1 to 8 |
+| **Alt+Shift+9** | Collapse or expand the last group |
+| **Ctrl+Shift+1** to **8** | Go to group 1 to 8 |
+| **Ctrl+Shift+9** | Go to the last group |
+| **Alt+Shift+0** | Go to a group, chosen from a list |
+| **Alt+Shift+G** | Open the Groupies menu |
 
-Every shortcut can be changed or removed, and there is one more without a
-default: **Open the Groupies menu**.
+On macOS, the shortcuts that go to a group by number use **⌃** (Control)
+instead of **Ctrl**. Every shortcut can be changed or removed.
+
+### Groups by number
+
+Groups count from the left, in the window you are in.
+
+- **Alt+Shift** and a number collapses the group, or expands it if it is
+  collapsed. You stay on the tab you are on.
+- **Ctrl+Shift** and a number takes you to the group: to the tab you used last
+  in it, or to its first tab if you have not used any yet. Press it again
+  inside the group to go to the first tab. A collapsed group expands.
+
+The lists that collapse, expand and go to a group show each group's number
+shortcut next to it.
 
 ### The current group, or a list
 
@@ -75,6 +94,7 @@ Firefox's own Delete Group.
 
 The Groupies button lists all the actions with their shortcuts. **Up**/**Down**
 and **Enter** run one, and **Settings** at the bottom opens the settings.
+**Alt+Shift+G** opens the same menu from the keyboard.
 Firefox puts new extensions in the Extensions menu (the puzzle piece); pin
 Groupies from there to keep the button on the toolbar.
 
@@ -159,6 +179,10 @@ settings page. They need Python 3.8 or newer and no other packages.
 - **Some shortcuts never arrive.** Firefox and the desktop keep certain key
   combinations for themselves. The settings page catches these with its test
   press, but only when you change a shortcut there.
+
+- **Other extensions can use the same keys.** Multi-Account Containers, for
+  example, may use **Ctrl+Shift** with a number too. If a shortcut does the
+  wrong thing, change it in one of the two.
 
 - **Menu letters come first.** On Windows and Linux, **Alt** with a letter
   opens the menu bar menu that has that letter underlined, even with **Shift**

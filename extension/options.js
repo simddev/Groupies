@@ -15,12 +15,15 @@ const MODIFIER_KEYS = ['Control', 'Alt', 'AltGraph', 'Shift', 'Meta', 'OS'];
 // How long to wait for the test press before suggesting the shortcut is taken.
 const TEST_PRESS_WAIT = 10000;
 
-const defaults = Object.fromEntries(
-    Object.entries(browser.runtime.getManifest().commands)
-        .map(([name, command]) => [name, command.suggested_key?.default ?? ''])
-);
+// The box each row goes in.
+function boxFor(name) {
+    if (/^toggle-/.test(name)) return 'toggle-shortcuts';
+    if (/^(go-to-group|group-[1-8]|last-group)$/.test(name)) return 'group-shortcuts';
+    return 'shortcuts';
+}
 
 let os = 'linux';
+let defaults = {};
 let commands = [];
 const rows = new Map();
 let recording = null;
@@ -32,12 +35,11 @@ async function refresh() {
     commands = await browser.commands.getAll();
     // The menu shortcut matters least, so it goes last.
     commands.sort((a, b) => a.name.startsWith('_') - b.name.startsWith('_'));
-    const box = document.getElementById('shortcuts');
     for (const command of commands) {
         if (!rows.has(command.name)) {
             const row = buildRow(command);
             rows.set(command.name, row);
-            box.append(row.el);
+            document.getElementById(boxFor(command.name)).append(row.el);
         }
         if (recording?.name !== command.name) showShortcut(command.name);
     }
@@ -278,6 +280,9 @@ port.onMessage.addListener(message => {
 
 async function init() {
     os = await platform;
+    defaults = Object.fromEntries(
+        Object.entries(browser.runtime.getManifest().commands)
+            .map(([name, { suggested_key: keys }]) => [name, keys?.[os] ?? keys?.default ?? '']));
     if (os === 'mac') {
         for (const kbd of document.querySelectorAll('kbd')) {
             if (kbd.textContent === 'Ctrl') kbd.textContent = '⌘';

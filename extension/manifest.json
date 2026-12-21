@@ -1,7 +1,7 @@
 {
   "manifest_version": 2,
   "name": "Groupies",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "Keyboard shortcuts for Firefox tab groups. Create, collapse, expand, ungroup and close groups, and move tabs in and out of them without touching the mouse.",
 
   "permissions": [
@@ -38,6 +38,7 @@
 
   "commands": {
     "_execute_browser_action": {
+      "suggested_key": { "default": "Alt+Shift+G" },
       "description": "Open the Groupies menu"
     },
     "new-group": {
@@ -67,6 +68,82 @@
     "close-group": {
       "suggested_key": { "default": "Alt+Shift+W" },
       "description": "Close a group and its tabs"
+    },
+    "go-to-group": {
+      "suggested_key": { "default": "Alt+Shift+0" },
+      "description": "Go to a group"
+    },
+    "group-1": {
+      "suggested_key": { "default": "Ctrl+Shift+1", "mac": "MacCtrl+Shift+1" },
+      "description": "Go to group 1"
+    },
+    "group-2": {
+      "suggested_key": { "default": "Ctrl+Shift+2", "mac": "MacCtrl+Shift+2" },
+      "description": "Go to group 2"
+    },
+    "group-3": {
+      "suggested_key": { "default": "Ctrl+Shift+3", "mac": "MacCtrl+Shift+3" },
+      "description": "Go to group 3"
+    },
+    "group-4": {
+      "suggested_key": { "default": "Ctrl+Shift+4", "mac": "MacCtrl+Shift+4" },
+      "description": "Go to group 4"
+    },
+    "group-5": {
+      "suggested_key": { "default": "Ctrl+Shift+5", "mac": "MacCtrl+Shift+5" },
+      "description": "Go to group 5"
+    },
+    "group-6": {
+      "suggested_key": { "default": "Ctrl+Shift+6", "mac": "MacCtrl+Shift+6" },
+      "description": "Go to group 6"
+    },
+    "group-7": {
+      "suggested_key": { "default": "Ctrl+Shift+7", "mac": "MacCtrl+Shift+7" },
+      "description": "Go to group 7"
+    },
+    "group-8": {
+      "suggested_key": { "default": "Ctrl+Shift+8", "mac": "MacCtrl+Shift+8" },
+      "description": "Go to group 8"
+    },
+    "last-group": {
+      "suggested_key": { "default": "Ctrl+Shift+9", "mac": "MacCtrl+Shift+9" },
+      "description": "Go to the last group"
+    },
+    "toggle-group-1": {
+      "suggested_key": { "default": "Alt+Shift+1" },
+      "description": "Collapse or expand group 1"
+    },
+    "toggle-group-2": {
+      "suggested_key": { "default": "Alt+Shift+2" },
+      "description": "Collapse or expand group 2"
+    },
+    "toggle-group-3": {
+      "suggested_key": { "default": "Alt+Shift+3" },
+      "description": "Collapse or expand group 3"
+    },
+    "toggle-group-4": {
+      "suggested_key": { "default": "Alt+Shift+4" },
+      "description": "Collapse or expand group 4"
+    },
+    "toggle-group-5": {
+      "suggested_key": { "default": "Alt+Shift+5" },
+      "description": "Collapse or expand group 5"
+    },
+    "toggle-group-6": {
+      "suggested_key": { "default": "Alt+Shift+6" },
+      "description": "Collapse or expand group 6"
+    },
+    "toggle-group-7": {
+      "suggested_key": { "default": "Alt+Shift+7" },
+      "description": "Collapse or expand group 7"
+    },
+    "toggle-group-8": {
+      "suggested_key": { "default": "Alt+Shift+8" },
+      "description": "Collapse or expand group 8"
+    },
+    "toggle-last-group": {
+      "suggested_key": { "default": "Alt+Shift+9" },
+      "description": "Collapse or expand the last group"
     }
   },
 

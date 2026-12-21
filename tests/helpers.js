@@ -202,6 +202,9 @@ async function setup(items) {
   gBrowser.selectedTab = selected || gBrowser.tabs.find(t => !old.includes(t));
   gBrowser.removeTabs(old, { animate: false, skipSessionStore: true });
   for (const { item, tabs } of groups) {
+    // A group's id is the time in ms and a random number up to 100, so two
+    // groups made in the same millisecond can end up with the same id.
+    await sleep(2);
     const g = gBrowser.addTabGroup(tabs, { label: item.group, insertBefore: tabs[0] });
     if (item.collapsed) g.collapsed = true;
   }
@@ -249,11 +252,15 @@ const NAMED = {
   Shift: 16, Control: 17, Alt: 18,
 };
 const CODES = { Shift: 'ShiftLeft', Control: 'ControlLeft', Alt: 'AltLeft' };
+// What the digit keys type with Shift held, on a US keyboard.
+const SHIFTED_DIGITS = ')!@#$%^&*(';
 
 function keyInit(k) {
   if (k in NAMED) return { key: k, code: CODES[k] || k, keyCode: NAMED[k] };
   if (/^[a-z]$/i.test(k)) return { key: k, code: 'Key' + k.toUpperCase(), keyCode: k.toUpperCase().charCodeAt(0) };
   if (/^[0-9]$/.test(k)) return { key: k, code: 'Digit' + k, keyCode: k.charCodeAt(0) };
+  const digit = SHIFTED_DIGITS.indexOf(k);
+  if (digit >= 0) return { key: k, code: 'Digit' + digit, keyCode: 48 + digit };
   if (k === ' ') return { key: ' ', code: 'Space', keyCode: 32 };
   if (k === '"') return { key: '"', code: 'Quote', keyCode: 222 };
   throw new Error('no key for ' + k);
@@ -275,6 +282,7 @@ function shortcut(s) {
   const mods = parts.map(p => ({ Ctrl: 'Control', Alt: 'Alt', Shift: 'Shift' }[p]));
   const arrow = { Up: 'ArrowUp', Down: 'ArrowDown', Left: 'ArrowLeft', Right: 'ArrowRight' }[key];
   if (arrow) press(arrow, mods);
+  else if (/^[0-9]$/.test(key)) press(mods.includes('Shift') ? SHIFTED_DIGITS[key] : key, mods);
   else press(mods.includes('Shift') ? key.toUpperCase() : key.toLowerCase(), mods);
 }
 
@@ -296,6 +304,7 @@ addMessageListener('opt:dump', () => {
     status: r.querySelector('.status').textContent,
     kind: r.querySelector('.status').className.replace('status', '').trim(),
     reset: !r.querySelector('.reset').hidden,
+    box: r.parentElement.id,
   }));
   sendAsyncMessage('opt:dumped', { rows, askName: content.document.getElementById('askName').checked });
 });
@@ -330,7 +339,8 @@ async function openOptions() {
   t.linkedBrowser.focus();
   // The rows are drawn once the page has asked Firefox for the commands.
   const start = Date.now();
-  while ((await optState()).rows.length < 8) {
+  const total = (await ext.shortcuts.allCommands()).length;
+  while ((await optState()).rows.length < total) {
     if (Date.now() - start > 10000) throw new Error('the options page never drew its rows');
     await sleep(50);
   }

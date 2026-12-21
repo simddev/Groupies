@@ -34,7 +34,7 @@ h2 {
 
 /* ── Shortcut rows ── */
 
-#shortcuts {
+.shortcuts {
   border: 1px solid var(--line);
   border-radius: 8px;
 }

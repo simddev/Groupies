@@ -245,7 +245,7 @@ def shortcut_pressed_in_the_open_popup(s):
                  "press('ArrowDown', ['Alt', 'Shift']);"
                  "const state = await waitForPopup(s => s.title === 'Expand a group');"
                  "await popupKeys('Escape'); await waitForPopupClosed(); return state;")
-    assert state['list'] == ['>H1 tab'], state
+    assert state['list'] == ['>H1 tabAlt+Shift+2'], state
 
 
 @test
@@ -454,7 +454,142 @@ def new_group_color_from_the_keyboard(s):
         raise AssertionError(f'color went {before} -> {after}, expected {expected}')
 
 
+# ── Going to a group ────────────────────────────────────────────────────────
+
+@test
+def go_to_group_by_number(s):
+    s.setup('A G{B C} H{D E*}')
+    s.js("command('group-1'); await until(() => tab('B').selected, 'group 1');")
+    s.expect('A G{B* C} H{D E}', 'a group not visited yet opens at its first tab')
+
+
+@test
+def go_to_group_returns_to_the_tab_used_last(s):
+    s.setup('A G{B C} H{D*}')
+    s.js("gBrowser.selectedTab = tab('C'); await sleep(50); gBrowser.selectedTab = tab('D'); await sleep(50);"
+         "command('group-1'); await until(() => tab('C').selected, 'the tab used last');")
+    s.expect('A G{B C*} H{D}')
+    s.js("command('group-1'); await until(() => tab('B').selected, 'the first tab');")
+    s.expect('A G{B* C} H{D}', 'pressed again inside the group: its first tab')
+
+
+@test
+def go_to_group_ignores_tabs_opened_in_the_background(s):
+    # Firefox stamps a tab's lastAccessed when it opens, looked at or not.
+    s.setup('A G{B C} H{D*}')
+    s.js("gBrowser.selectedTab = tab('C'); await sleep(50); gBrowser.selectedTab = tab('D'); await sleep(50);"
+         "const t = gBrowser.addTrustedTab('about:blank', { skipAnimation: true }); t.setAttribute('test-name', 'E');"
+         "gBrowser.tabGroups[0].addTabs([t]); await sleep(250);"
+         "command('group-1'); await until(() => tab('C').selected, 'the tab used last');")
+    s.expect('A G{B C* E} H{D}')
+
+
+@test
+def go_to_a_collapsed_group_expands_it(s):
+    s.setup('A* G~{B C}')
+    s.js("command('group-1');"
+         "await until(() => tab('B').selected && !gBrowser.tabGroups[0].collapsed, 'expand');")
+    s.expect('A G{B* C}')
+
+
+@test
+def go_to_the_last_group(s):
+    s.setup('A* G{B} H{C} I{D}')
+    s.js("command('last-group'); await until(() => tab('D').selected, 'the last group');")
+    s.expect('A G{B} H{C} I{D*}')
+
+
+@test
+def go_to_a_group_that_is_not_there_does_nothing(s):
+    s.setup('A* G{B}')
+    s.js("command('group-3'); await sleep(400);")
+    s.expect('A* G{B}')
+
+
+@test
+def go_to_group_counts_from_the_left(s):
+    # F is made last but sits first, so it is group 1.
+    s.setup('A B* G{C} H{D}')
+    s.js("gBrowser.addTabGroup([tab('A')], { label: 'F', insertBefore: tab('A') }); await sleep(250);"
+         "command('group-1'); await until(() => tab('A').selected, 'group 1');")
+    s.expect('F{A*} B G{C} H{D}')
+
+
+@test
+def go_picker_shows_each_groups_shortcut(s):
+    s.setup('A* G{B} H~{C}')
+    state = s.js("command('go-to-group'); return await waitForPopup();")
+    assert state['title'] == 'Go to a group', state
+    assert state['list'] == ['>G1 tabCtrl+Shift+1', 'H1 tabCtrl+Shift+2'], state
+    s.js("await popupKeys('ArrowDown', 'Enter'); await until(() => tab('C').selected, 'go to H');"
+         "await waitForPopupClosed();")
+    s.expect('A G{B} H{C*}')
+
+
+@test
+def go_picker_numbers_eight_groups_and_the_last(s):
+    s.setup('A* ' + ' '.join(f'{g}{{{t}}}' for g, t in zip('PQRSTUVWXY', 'bcdefghijk')))
+    state = s.js("command('go-to-group'); const st = await waitForPopup();"
+                 "await popupKeys('Escape'); await waitForPopupClosed(); return st;")
+    keys = [item.split('1 tab')[1] for item in state['list']]
+    assert keys == [f'Ctrl+Shift+{n}' for n in range(1, 9)] + ['', 'Ctrl+Shift+9'], state
+
+
+@test
+def toggle_group_by_number_from_another_tab(s):
+    s.setup('G~{A} H~{B} I~{C D} E*')
+    s.js("command('toggle-group-2'); await until(() => !gBrowser.tabGroups[1].collapsed, 'expand H');")
+    s.expect('G~{A} H{B} I~{C D} E*')
+    s.js("command('toggle-group-3'); await until(() => !gBrowser.tabGroups[2].collapsed, 'expand I');"
+         "command('toggle-group-2'); await until(() => gBrowser.tabGroups[1].collapsed, 'collapse H');")
+    s.expect('G~{A} H~{B} I{C D} E*')
+    s.js("command('toggle-last-group'); await until(() => gBrowser.tabGroups[2].collapsed, 'collapse I');")
+    s.expect('G~{A} H~{B} I~{C D} E*')
+
+
+@test
+def toggle_the_group_of_the_current_tab(s):
+    s.setup('A G{B* C}')
+    s.js("command('toggle-group-1'); await until(() => gBrowser.tabGroups[0].collapsed, 'collapse');")
+    s.expect('A G~{B* C}', 'the current tab stays current')
+    s.js("command('toggle-group-1'); await until(() => !gBrowser.tabGroups[0].collapsed, 'expand');")
+    s.expect('A G{B* C}')
+
+
+@test
+def toggle_twice_quickly_ends_where_it_began(s):
+    s.setup('A* G~{B} H{C}')
+    s.js("gBrowser.selectedBrowser.focus(); await sleep(150);"
+         "for (let i = 0; i < 2; i++) { shortcut('Alt+Shift+1'); shortcut('Alt+Shift+2'); }"
+         "await sleep(600);")
+    s.expect('A* G~{B} H{C}')
+
+
+@test
+def toggle_a_group_that_is_not_there_does_nothing(s):
+    s.setup('A* G{B}')
+    s.js("command('toggle-group-3'); await sleep(400);")
+    s.expect('A* G{B}')
+
+
+@test
+def expand_picker_shows_the_toggle_shortcuts(s):
+    # H is second in the window, though first in the list.
+    s.setup('A* G{B} H~{C}')
+    state = s.js("command('expand-group'); return await waitForPopup();")
+    assert state['list'] == ['>H1 tabAlt+Shift+2'], state
+    s.js("closePopups();")
+
+
 # ── Real key presses ────────────────────────────────────────────────────────
+
+NINE_GROUPS = list(zip('PQRSTUVWX', 'BCDEFGHIJ'))
+
+
+def nine_groups(selected):
+    mark = lambda t: t + ('*' if t == selected else '')
+    return ' '.join([mark('A')] + [f'{g}{{{mark(t)}}}' for g, t in NINE_GROUPS])
+
 
 @test
 def every_default_shortcut_arrives(s):
@@ -470,7 +605,16 @@ def every_default_shortcut_arrives(s):
         ('Alt+Shift+Down', 'G~{A* B}', '!gBrowser.tabGroups[0].collapsed', 'G{A* B}'),
         ('Alt+Shift+U', 'G{A* B} C', '!gBrowser.tabGroups.length', 'A* B C'),
         ('Alt+Shift+W', 'G{A* B} C', '!gBrowser.tabGroups.length', 'C*'),
+        ('Alt+Shift+0', 'A* G{B}', 'popupOpen()', 'A* G{B}'),
+        ('Alt+Shift+G', 'A* G{B}', 'popupOpen()', 'A* G{B}'),
     ]
+    # On Linux, Firefox's own Alt+1 to Alt+9 switch tabs; with Shift held,
+    # the digit keys must still reach Groupies.
+    for n in range(1, 10):
+        target = NINE_GROUPS[n - 1][1]
+        cases.append((f'Ctrl+Shift+{n}', nine_groups('A'), f'tab("{target}").selected', nine_groups(target)))
+        cases.append((f'Alt+Shift+{n}', nine_groups('A'), f'gBrowser.tabGroups[{n - 1}].collapsed',
+                      nine_groups('A').replace(f'{{{target}}}', f'~{{{target}}}')))
     defaults = s.js("return Object.fromEntries((await ext.shortcuts.allCommands())"
                     ".map(c => [c.name, c.shortcut]));")
     assert sorted(k for k, *_ in cases) == sorted(v for v in defaults.values() if v), defaults
@@ -505,6 +649,30 @@ def toolbar_menu_opens_a_picker(s):
          "await waitForPopup(s => s.title === 'Expand a group'); await popupKeys('Enter');"
          "await until(() => !gBrowser.tabGroups[0].collapsed, 'expand');")
     s.expect('A* G{B}')
+
+
+@test
+def toolbar_menu_goes_to_a_group(s):
+    s.setup('A* G{B} H{C}')
+    state = s.js("const { ExtensionParent } = ChromeUtils.importESModule('resource://gre/modules/ExtensionParent.sys.mjs');"
+                 "ExtensionParent.apiManager.global.browserActionFor(ext).triggerAction(win);"
+                 "return await waitForPopup();")
+    labels = [re.sub(r'Alt\+Shift\+\w+$', '', item.lstrip('>')) for item in state['list']]
+    labels = [label for label in labels if label]  # the separator
+    assert len(labels) == 9 and labels[-2:] == ['Go to a group', 'Settings'], labels
+    s.js("await popupKeys(...Array(7).fill('ArrowDown'), 'Enter');"
+         "await waitForPopup(s => s.title === 'Go to a group'); await popupKeys('ArrowDown', 'Enter');"
+         "await until(() => tab('C').selected, 'go to H'); await waitForPopupClosed();")
+    s.expect('A G{B} H{C*}')
+
+
+@test
+def menu_shortcut_opens_the_settings_with_the_keyboard(s):
+    s.setup('A*')
+    s.js("gBrowser.selectedBrowser.focus(); await sleep(150); shortcut('Alt+Shift+G');"
+         "await waitForPopup(s => s.title === 'Groupies'); await popupKeys('ArrowUp', 'Enter');"
+         "await until(() => gBrowser.selectedBrowser.currentURI.spec.endsWith('/options.html'), 'the settings');"
+         "await waitForPopupClosed();")
 
 
 # ── Options page ────────────────────────────────────────────────────────────
@@ -608,7 +776,7 @@ def options_test_press_ends_with_the_page(s):
          "await optWait('Collapse', r => r.status.startsWith('Saved'), 'saved');"
          "page.linkedBrowser.reload(); await sleep(800);"
          "for (let i = 0; ; i++) {"
-         "  try { if ((await optState()).rows.length === 8) break; } catch (e) {}"
+         "  try { if ((await optState()).rows.length === (await ext.shortcuts.allCommands()).length) break; } catch (e) {}"
          "  if (i > 50) throw new Error('the page did not load again');"
          "  await sleep(100);"
          "}"
@@ -616,6 +784,22 @@ def options_test_press_ends_with_the_page(s):
          "shortcut('Ctrl+Alt+K');"
          "await until(() => gBrowser.tabGroups[0].collapsed, 'collapse on the reloaded page');")
     s.js("await ext.shortcuts.resetCommand('collapse-group');")
+
+
+@test
+def options_lists_the_group_shortcuts_in_their_own_box(s):
+    s.js("await openOptions();")
+    rows = s.js("return (await optState()).rows;")
+    going = [(r['label'], r['shortcut']) for r in rows if r['box'] == 'group-shortcuts']
+    assert going == [('Go to a group', 'Alt+Shift+0')] + [
+        (f'Go to group {n}', f'Ctrl+Shift+{n}') for n in range(1, 9)] + [
+        ('Go to the last group', 'Ctrl+Shift+9')], going
+    toggles = [(r['label'], r['shortcut']) for r in rows if r['box'] == 'toggle-shortcuts']
+    assert toggles == [(f'Collapse or expand group {n}', f'Alt+Shift+{n}') for n in range(1, 9)] + [
+        ('Collapse or expand the last group', 'Alt+Shift+9')], toggles
+    assert not any(r['reset'] for r in rows), 'Reset offered for a default'
+    others = [r['label'] for r in rows if r['box'] == 'shortcuts']
+    assert len(others) == 8 and others[-1] == 'Open the Groupies menu', others
 
 
 @test

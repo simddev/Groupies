@@ -38,6 +38,27 @@ browser.tabGroups.query({}).then(groups => {
     }
 });
 
+// ─── Tab use ──────────────────────────────────────────────────────────────────
+//
+// When each tab was last the active one. Firefox's own lastAccessed cannot
+// tell: it is set when a tab opens too, even in the background, so a tab
+// nobody has looked at would count as used. For tabs from before Groupies
+// started, as a rule restored from an earlier session, it is all there is.
+
+const started = Date.now();
+const activeAt = new Map();
+
+browser.tabs.onActivated.addListener(({ tabId, previousTabId }) => {
+    const now = Date.now();
+    activeAt.set(tabId, now);
+    if (previousTabId !== undefined) activeAt.set(previousTabId, now);
+});
+browser.tabs.onRemoved.addListener(tabId => activeAt.delete(tabId));
+
+function lastUsed(tab) {
+    return activeAt.get(tab.id) ?? (tab.lastAccessed < started ? tab.lastAccessed : 0);
+}
+
 // ─── Tabs and groups ──────────────────────────────────────────────────────────
 
 // The active tab plus any others the user has Ctrl+clicked in the tab strip.
@@ -74,6 +95,14 @@ async function listGroups(windowId) {
     }
     return [...byId.values()].sort((a, b) => a.index - b.index);
 }
+
+// The group at a place, counted from the left. Undefined when there are fewer.
+async function groupAt(windowId, position) {
+    const groups = await listGroups(windowId);
+    return position === 'last' ? groups.at(-1) : groups[position - 1];
+}
+
+let lastToggle = Promise.resolve();
 
 const actions = {
     collapse({ groupId }) {
@@ -131,6 +160,36 @@ const actions = {
         const tabs = (await selectedTabs(windowId)).filter(t => t.groupId !== NO_GROUP);
         if (tabs.length) await browser.tabs.ungroup(tabs.map(t => t.id));
     },
+
+    // Collapses or expands a group without leaving the current tab.
+    // One at a time: two quick presses would otherwise both see the group as
+    // it was before the first, and count as one.
+    toggle({ windowId, position }) {
+        const done = lastToggle.then(async () => {
+            const group = await groupAt(windowId, position);
+            if (group) await browser.tabGroups.update(group.id, { collapsed: !group.collapsed });
+        });
+        lastToggle = done.catch(() => {});
+        return done;
+    },
+
+    // Coming from elsewhere, go to the tab used last in the group; from inside
+    // it, to its first tab. A collapsed group expands.
+    async go({ windowId, position, groupId }) {
+        if (groupId === undefined) {
+            groupId = (await groupAt(windowId, position))?.id;
+            if (groupId === undefined) return;  // fewer groups than that
+        }
+        const { group, windowTabs, tabs } = await groupWithTabs(groupId);
+        if (!tabs.length) return;  // closed in the meantime
+        tabs.sort((a, b) => a.index - b.index);
+        const current = windowTabs.find(t => t.active);
+        const target = current?.groupId === groupId
+            ? tabs[0]
+            : tabs.reduce((last, t) => (lastUsed(t) > lastUsed(last) ? t : last));
+        if (group.collapsed) await browser.tabGroups.update(groupId, { collapsed: false });
+        await browser.tabs.update(target.id, { active: true });
+    },
 };
 
 function runAction(step) {
@@ -164,7 +223,15 @@ function plan(command, tab) {
             return inGroup ? { action: 'ungroup', groupId } : { picker: 'ungroup' };
         case 'close-group':
             return inGroup ? { action: 'close', groupId } : { picker: 'close' };
+        case 'go-to-group':
+            return { picker: 'go' };
+        case 'last-group':
+            return { action: 'go', windowId, position: 'last' };
+        case 'toggle-last-group':
+            return { action: 'toggle', windowId, position: 'last' };
     }
+    const number = /^(toggle-)?group-([1-8])$/.exec(command);
+    if (number) return { action: number[1] ? 'toggle' : 'go', windowId, position: Number(number[2]) };
     return null;
 }
 

@@ -2,8 +2,8 @@
 
     python3 tests/screenshots.py
 
-Opens the popup in its three main views and the settings page in a headless
-browser with the dark theme, then lays the popups side by side in
+Opens the popup in its main views and the top of the settings page in a
+headless browser with the dark theme, then lays three popups side by side in
 docs/popups.png. Needs Pillow for that last step.
 """
 
@@ -37,7 +37,9 @@ function snapshotPopup() {
 const MAIN_RECT_SCRIPT = `
 addMessageListener('shot:rect', () => {
   const r = content.document.querySelector('main').getBoundingClientRect();
-  sendAsyncMessage('shot:rect', { x: r.x + content.scrollX, y: r.y + content.scrollY, width: r.width, height: r.height });
+  // Down to the shortcuts by number: the whole page is far too tall.
+  const end = content.document.getElementById('toggle-shortcuts').getBoundingClientRect().bottom;
+  sendAsyncMessage('shot:rect', { x: r.x + content.scrollX, y: r.y + content.scrollY, width: r.width, height: end + 24 - r.y });
 });
 `;
 
@@ -85,6 +87,10 @@ def take():
 
         s.js("command('new-group'); await waitForPopup(); await popupKeys('Travel'); await sleep(300);")
         shots['name'] = save('popup_name.png', snap('return snapshotPopup();'))
+        s.js("await popupKeys('Escape'); await waitForPopupClosed();")
+
+        s.js("command('go-to-group'); await waitForPopup();")
+        save('popup_go.png', snap('return snapshotPopup();'))
         s.js("await popupKeys('Escape'); await waitForPopupClosed();")
 
         s.js("const { ExtensionParent } = ChromeUtils.importESModule('resource://gre/modules/ExtensionParent.sys.mjs');"

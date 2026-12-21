@@ -9,7 +9,13 @@ const PICKERS = {
     expand:   { title: 'Expand a group',                  empty: 'There are no collapsed groups in this window.' },
     ungroup:  { title: 'Close a group but keep its tabs', empty: 'There are no groups in this window.' },
     close:    { title: 'Close a group and its tabs',      empty: 'There are no groups in this window.' },
+    go:       { title: 'Go to a group',                   empty: 'There are no groups in this window.' },
 };
+
+// The shortcuts for a group by its place. The menu leaves them out; the lists
+// that do the same show each next to its group.
+const NUMBERED = /^(toggle-)?(group-[1-8]|last-group)$/;
+const NUMBER_PREFIX = { go: '', collapse: 'toggle-', expand: 'toggle-' };
 
 const $ = id => document.getElementById(id);
 const input = $('input');
@@ -87,7 +93,7 @@ function show() {
 // itself, because hiding it would drop whatever is being typed into it.
 function reset(title) {
     $('title').textContent = title;
-    for (const id of ['list', 'swatches', 'message', 'options-link']) {
+    for (const id of ['list', 'swatches', 'message']) {
         $(id).hidden = true;
     }
     $('list').replaceChildren();
@@ -111,15 +117,20 @@ async function showMenu() {
     $('input-row').hidden = true;
     input.value = '';
     items = commands
-        .filter(c => !c.name.startsWith('_'))
+        .filter(c => !c.name.startsWith('_') && !NUMBERED.test(c.name))
         .map(c => ({
             label: c.description,
             shortcut: formatShortcut(c.shortcut, os),
             choose: () => chooseCommand(c.name),
         }));
+    items.push({ separator: true }, { label: 'Settings', choose: openSettings });
     renderList();
-    $('options-link').hidden = false;
     $('hint').textContent = 'Arrows to choose, Enter to run';
+}
+
+async function openSettings() {
+    await browser.runtime.openOptionsPage();
+    window.close();
 }
 
 async function chooseCommand(command) {
@@ -131,7 +142,8 @@ async function chooseCommand(command) {
     await load(result.view);
 }
 
-function showPicker(mode) {
+async function showPicker(mode) {
+    const numbers = mode in NUMBER_PREFIX ? await groupNumbers(NUMBER_PREFIX[mode]) : null;
     const picker = PICKERS[mode];
     const count = ctx.selectedCount;
     reset(mode === 'move' && count > 1 ? `Move ${count} tabs to group` : picker.title);
@@ -146,8 +158,8 @@ function showPicker(mode) {
     }
 
     showInput(mode === 'move' ? 'Filter, or name a new group' : 'Filter groups',
-        () => fillPicker(mode, groups, input.value));
-    fillPicker(mode, groups, input.value);
+        () => fillPicker(mode, groups, input.value, numbers));
+    fillPicker(mode, groups, input.value, numbers);
     $('hint').textContent = 'Type to filter, Enter to choose';
 }
 
@@ -161,12 +173,22 @@ function candidates(mode) {
     }
 }
 
-function fillPicker(mode, groups, text) {
+// Group id -> its shortcut among those with the prefix: groups 1 to 8 by their number,
+// the last one by its own when it has no number.
+async function groupNumbers(prefix) {
+    const [commands, os] = await Promise.all([browser.commands.getAll(), platform]);
+    const keys = name => formatShortcut(commands.find(c => c.name === prefix + name)?.shortcut, os);
+    const last = ctx.groups.length - 1;
+    return new Map(ctx.groups.map((g, i) => [g.id,
+        (i < 8 && keys(`group-${i + 1}`)) || (i === last && keys('last-group')) || '']));
+}
+
+function fillPicker(mode, groups, text, numbers) {
     const name = text.trim();
     const query = name.toLowerCase();
     items = groups
         .filter(g => groupLabel(g).toLowerCase().includes(query))
-        .map(g => groupItem(mode, g));
+        .map(g => ({ ...groupItem(mode, g), shortcut: numbers?.get(g.id) }));
 
     if (mode === 'move') {
         if (items.length) items.push({ separator: true });
@@ -402,12 +424,6 @@ document.addEventListener('keydown', e => {
 // once the popup window itself gets the focus, with nothing focused in it.
 window.addEventListener('focus', () => {
     if (document.activeElement === document.body && !$('input-row').hidden) input.focus();
-});
-
-$('options-link').addEventListener('click', e => {
-    e.preventDefault();
-    browser.runtime.openOptionsPage();
-    window.close();
 });
 
 const ready = init();
