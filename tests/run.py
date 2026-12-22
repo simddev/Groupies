@@ -178,23 +178,18 @@ def close_group_in_a_private_window(s):
     # Firefox refuses to save a group from a private window, and closing a
     # whole group at once then fails without closing anything.
     result = s.js("""
-        const pw = win.OpenBrowserWindow({ private: true });
-        await until(() => pw.gBrowser && pw.document.readyState === 'complete', 'private window');
-        await sleep(1500);
-        const pg = pw.gBrowser;
-        const tabs = ['about:robots', 'about:license', 'about:robots'].map(u => pg.addTrustedTab(u));
-        await sleep(1200);
-        pg.addTabGroup(tabs.slice(1), { label: 'Priv', insertBefore: tabs[1] });
-        pg.selectedTab = tabs[1];
-        Services.focus.activeWindow = pw;
-        await sleep(400);
-        command('close-group');
-        await until(() => !pg.tabGroups.length, 'the private group to close');
-        const left = pg.tabs.length;
-        pw.close();
-        Services.focus.activeWindow = win;
-        await sleep(400);
-        return left;
+        return inNewWindow({ private: true }, async pw => {
+          await sleep(1200);
+          const pg = pw.gBrowser;
+          const tabs = ['about:robots', 'about:license', 'about:robots'].map(u => pg.addTrustedTab(u));
+          await sleep(1200);
+          pg.addTabGroup(tabs.slice(1), { label: 'Priv', insertBefore: tabs[1] });
+          pg.selectedTab = tabs[1];
+          await sleep(400);
+          command('close-group');
+          await until(() => !pg.tabGroups.length, 'the private group to close');
+          return pg.tabs.length;
+        });
     """)
     if result != 2:
         raise AssertionError(f'expected 2 tabs left in the private window, got {result}')
