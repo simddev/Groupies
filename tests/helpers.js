@@ -126,13 +126,9 @@ function popupOpen() {
   return [...ext.views].some(v => v.viewType === 'popup');
 }
 
-// In headless mode, key events sent to the browser window do not reach a popup,
-// not even once Firefox has given it the focus. So the popup is driven from
-// inside its own process: a frame script types with a TextInputProcessor there,
-// which gives the page the same trusted key events a real keyboard would.
+// The page of the popup is in a process of its own, where this script tells what
+// it shows and clicks in it.
 const POPUP_FRAME_SCRIPT = `
-const tip = Components.classes['@mozilla.org/text-input-processor;1']
-  .createInstance(Components.interfaces.nsITextInputProcessor);
 addMessageListener('test:dump', () => {
   const d = content.document;
   const text = id => { const n = d.getElementById(id); return n && !n.hidden ? n.textContent : null; };
@@ -160,7 +156,7 @@ addMessageListener('test:dump', () => {
     // The entry a screen reader is told about.
     pointsAt: d.getElementById(d.getElementById('input').getAttribute('aria-activedescendant'))?.ariaLabel ?? null,
     active: d.activeElement && (d.activeElement.id || d.activeElement.className || d.activeElement.localName),
-    loaded: d.readyState !== 'loading',
+    loading: d.body.classList.contains('loading'),
     height: d.body.offsetHeight,
   });
 });
@@ -186,24 +182,6 @@ addMessageListener('test:double-click', ({ data: label }) => {
   click(1);
   content.setTimeout(() => { click(2); sendAsyncMessage('test:double-clicked'); }, 150);
 });
-// A key held down until it has repeated a few times.
-addMessageListener('test:hold', ({ data: init }) => {
-  const down = repeat => {
-    tip.beginInputTransactionForTests(content);
-    tip.keydown(new content.KeyboardEvent('', { ...init, repeat }));
-  };
-  let repeats = 0;
-  down(false);
-  content.setTimeout(function again() {
-    if (repeats++ < 5) {
-      down(true);
-      content.setTimeout(again, 40);
-    } else {
-      tip.keyup(new content.KeyboardEvent('', init));
-      sendAsyncMessage('test:held');
-    }
-  }, 400);
-});
 // The height the popup takes before it knows what is in the menu.
 addMessageListener('test:first-height', () => {
   const { classList } = content.document.body;
@@ -220,20 +198,6 @@ addMessageListener('test:blur', ({ data: tell }) => {
   const left = name();
   if (tell) content.dispatchEvent(new content.FocusEvent('focus'));
   sendAsyncMessage('test:blurred', { left, after: name() });
-});
-addMessageListener('test:keys', ({ data }) => {
-  tip.beginInputTransactionForTests(content);
-  const log = [];
-  for (const [init, modifiers] of data) {
-    const ev = i => new content.KeyboardEvent('', i);
-    const d = content.document;
-    log.push({ key: init.key, loading: d.body.classList.contains('loading'), before: d.getElementById('input').value });
-    for (const m of modifiers) tip.keydown(ev(m));
-    tip.keydown(ev(init));
-    tip.keyup(ev(init));
-    for (const m of [...modifiers].reverse()) tip.keyup(ev(m));
-  }
-  sendAsyncMessage('test:keys-done', log);
 });
 `;
 
@@ -281,7 +245,7 @@ async function waitForPopup(ready = s => s.list || s.message || s.nameForm) {
     await sleep(25);
   }
   if (!state || !ready(state)) throw new Error('popup did not render: ' + JSON.stringify(state));
-  await until(popupHasFocus, 'the popup to get the focus');
+  await untilPopupHasFocus();
   await sleep(50);
   return state;
 }
@@ -289,21 +253,38 @@ async function waitForPopup(ready = s => s.list || s.message || s.nameForm) {
 // Firefox gives a popup the focus once it is on screen. From then on, keys
 // that are pressed go there.
 function popupHasFocus() {
-  const context = popupBrowser()?.browsingContext;
-  return !!context && Services.focus.focusedContentBrowsingContext === context;
+  const browser = popupBrowser();
+  return !!browser && Services.focus.focusedElement === browser
+    && Services.focus.focusedContentBrowsingContext === browser.browsingContext;
 }
 
-// Keys typed inside the popup: popupKeys('Work', 'Enter'). A key that closes
-// the popup takes the frame script with it, so stop waiting once it is gone.
-async function popupKeys(...keys) {
-  const seq = [];
-  for (const k of keys) {
-    if (k.length > 1 && (k in NAMED)) seq.push([keyInit(k), []]);
-    else for (const ch of k) seq.push([keyInit(ch), /[A-Z]/.test(ch) ? ['Shift'] : []]);
+// Firefox 142 leaves about one popup in 25 without the focus, and only a click
+// helps then (bug 1877410). Firefox 162 does not do that any more.
+async function untilPopupHasFocus() {
+  if (parseInt(Services.appinfo.version) < 162) {
+    await until(popupHasFocus, 'the focus', 1000).catch(() => popupBrowser()?.focus());
   }
-  return Promise.race([
-    popupRequest('test:keys', 'test:keys-done', seq.map(([init, mods]) => [init, mods.map(keyInit)])),
-    until(() => !popupOpen(), 'the popup to close', 30000).then(() => null, () => null),
+  await until(popupHasFocus, 'the popup to get the focus');
+}
+
+// Keys go to the page of the current tab. Right after a tab switch, that page
+// may not be there yet, and Firefox drops what is pressed.
+async function focusPage() {
+  gBrowser.selectedBrowser.focus();
+  await until(() => !gBrowser._switcher
+    && Services.focus.focusedContentBrowsingContext === gBrowser.selectedBrowser.browsingContext, 'the page to get the focus');
+}
+
+// Keys typed while the popup has the focus: popupKeys('Work', 'Enter').
+async function popupKeys(...keys) {
+  for (const k of keys) {
+    if (k in NAMED) press(k, [], popupWindow);
+    else for (const ch of k) press(ch, /[A-Z]/.test(ch) ? ['Shift'] : [], popupWindow);
+  }
+  // The popup has seen them all once it answers, unless they closed it.
+  await Promise.race([
+    popupState().catch(() => null),
+    until(() => !popupOpen(), 'the popup to close', 30000).catch(() => null),
   ]);
 }
 
@@ -313,37 +294,34 @@ async function popupClick(selector, index = 0, times = 1) {
   if (found === false) throw new Error('nothing matches ' + selector + ' #' + index);
 }
 
-// Both of these are over early when the popup closes.
+// Over early when the popup closes.
 async function popupDoubleClick(label) {
   await popupRequest('test:double-click', 'test:double-clicked', label, 1000);
   await sleep(300);
 }
 
-async function popupHold(key) {
-  await popupRequest('test:hold', 'test:held', keyInit(key), 1500);
-  await sleep(300);
-}
-
 // Waits for the first moment keys arrive in the popup: what a fast typist meets.
 async function popupFocused() {
-  await until(popupHasFocus, 'the popup to get the focus');
+  await untilPopupHasFocus();
   await scriptPopup();
 }
 
-// Waits until the page of the popup has loaded, as a rule before it has the
-// focus and before it knows what to show.
-async function popupLoaded() {
-  await until(popupOpen, 'popup');
-  await until(popupBrowser, 'popup browser');
-  popupBrowser().messageManager.loadFrameScript('data:,' + encodeURIComponent(POPUP_FRAME_SCRIPT), false);
-  let state;
-  const start = Date.now();
-  while (!state?.loaded) {
-    if (Date.now() - start > 3000) throw new Error('the popup never loaded');
-    await sleep(2);
-    state = await popupState(500);
+// A popup that has the focus and does not know yet what to show, because
+// Firefox takes its time to answer it. It gets the answer after the keys.
+async function keysWhileLoading(name, ...keys) {
+  let answer;
+  const wait = new Promise(resolve => { answer = resolve; });
+  const { shortcuts } = ext;
+  shortcuts.allCommands = async (...args) => { await wait; return Object.getPrototypeOf(shortcuts).allCommands.apply(shortcuts, args); };
+  try {
+    command(name);
+    await popupFocused();
+    await popupKeys(...keys);
+    return await popupState();
+  } finally {
+    delete shortcuts.allCommands;
+    answer();
   }
-  return state;
 }
 
 // The menu, from a click on the toolbar button.
@@ -529,9 +507,9 @@ function keyInit(k) {
   throw new Error('no key for ' + k);
 }
 
-function press(key, modifiers = []) {
-  if (!tip.beginInputTransactionForTests(win)) throw new Error('input transaction busy');
-  const ev = k => new win.KeyboardEvent('', keyInit(k));
+function press(key, modifiers = [], w = win) {
+  if (!tip.beginInputTransactionForTests(w)) throw new Error('input transaction busy');
+  const ev = k => new w.KeyboardEvent('', keyInit(k));
   for (const m of modifiers) tip.keydown(ev(m));
   tip.keydown(ev(key));
   tip.keyup(ev(key));
@@ -554,7 +532,7 @@ function shortcut(s) {
   press(...keysOf(s));
 }
 
-// The shortcut held down: after a moment the key repeats, 25 times a second.
+// A shortcut or key held down: after a moment it repeats, 25 times a second.
 async function hold(s) {
   const [key, mods] = keysOf(s);
   if (!tip.beginInputTransactionForTests(win)) throw new Error('input transaction busy');

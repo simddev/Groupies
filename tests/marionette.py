@@ -36,6 +36,9 @@ class Browser:
             'browser.sessionstore.resume_from_crash': False,
             'datareporting.policy.dataSubmissionEnabled': False,
             'extensions.autoDisableScopes': 0,
+            # Under remote control, Firefox only simulates the focus. Then a
+            # popup can lose it again in ways that never happen to a user.
+            'focusmanager.testmode': False,
         }
         base.update(prefs or {})
         with open(os.path.join(self.profile, 'user.js'), 'w') as f:

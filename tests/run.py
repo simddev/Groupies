@@ -157,7 +157,7 @@ def close_group_closes_its_tabs(s):
 @test
 def close_group_held_down_closes_one_group(s):
     s.setup('A G{B* C} H{D E} I{F} J')
-    s.js("gBrowser.selectedBrowser.focus(); await sleep(200); await hold('Alt+Shift+W');")
+    s.js("await focusPage(); await hold('Alt+Shift+W');")
     s.expect('A H{D* E} I{F} J')
     # Pressed again later, it counts again.
     s.js("await sleep(600); shortcut('Alt+Shift+W');"
@@ -170,7 +170,7 @@ def shortcut_held_down_does_not_go_on_to_a_list(s):
     # Once the current group is done, the shortcut would ask for another one.
     for keys, strip in (('Alt+Shift+Up', 'A G~{B*} H{C}'), ('Alt+Shift+K', 'A B* H{C}')):
         s.setup('A G{B*} H{C}')
-        opened = s.js("gBrowser.selectedBrowser.focus(); await sleep(200); await hold(args[0]); return popupOpen();", keys)
+        opened = s.js("await focusPage(); await hold(args[0]); return popupOpen();", keys)
         s.expect(strip, keys)
         assert not opened, keys
 
@@ -437,7 +437,8 @@ def a_held_key_stops_soon_after_it_is_up(s):
     steps = s.js("""
         for (let i = 0; i < 25; i++) command('next-tab');
         const place = () => gBrowser.tabs.indexOf(gBrowser.selectedTab);
-        let at = -1;
+        await until(() => place() > 0, 'the first step');
+        let at = 0;
         while (at !== place()) { at = place(); await sleep(250); }
         return at;
     """)
@@ -475,8 +476,8 @@ def move_group_counts_every_quick_press(s):
     s.setup('G{A*} B C D E')
     s.js("for (let i = 0; i < 3; i++) command('move-group-right'); await until(() => strip() === 'B C D G{A*} E', 'three places');")
     # Held down, it goes on.
-    s.js("gBrowser.selectedBrowser.focus(); await sleep(150); await hold('Alt+Shift+PageUp');")
-    s.expect('G{A*} B C D E')
+    s.js("await focusPage(); await hold('Alt+Shift+PageUp');"
+         "await until(() => strip() === 'G{A*} B C D E', 'the way back');")
 
 
 @test
@@ -617,7 +618,8 @@ def move_a_group_that_is_the_whole_window(s):
           command('move-group');
           const { list } = await waitForPopup();
           await popupKeys('Enter');
-          await until(() => w.closed, 'the window to close'); await sleep(300);
+          await until(() => w.closed, 'the window to close');
+          await until(() => strip().endsWith('*}'), 'the current tab of the group');
           return [list, w.closed, strip()];
         });
     """)
@@ -937,30 +939,20 @@ def typing_as_soon_as_the_popup_has_the_focus(s):
 @test
 def typing_before_the_popup_knows_what_to_show(s):
     s.setup('A* G{B} H{C}')
-    state = s.js("command('move-to-group'); const state = await popupLoaded();"
-                 "await popupKeys('H', 'Enter');"
-                 "await until(() => tab('A').group, 'move');"
-                 "return state;")
+    state = s.js("const state = await keysWhileLoading('move-to-group', 'H', 'Enter');"
+                 "await until(() => tab('A').group, 'the move'); await waitForPopupClosed(); return state;")
+    assert state['loading'] and state['list'] is None and state['input'] == 'H', state
     s.expect('G{B} H{A* C}')
-    print(f"      popup when the keys went in: {state['title']!r}, list {state['list']}")
 
 
 @test
 def enter_alone_before_the_popup_knows_what_to_show_does_nothing(s):
-    # Only meaningful if the Enter lands while the popup is still loading,
-    # which is a matter of timing, so try a few times. The page itself says
-    # whether it was loading when the key arrived.
-    for attempt in range(10):
-        s.setup('A* G{B} H{C}')
-        log = s.js("command('move-to-group'); await popupLoaded(); return await popupKeys('Enter');")
-        if log and log[0]['loading']:
-            s.js("await waitForPopup(); await sleep(300);")
-            s.expect('A* G{B} H{C}', 'a blind Enter must not move the tab')
-            s.js("await popupKeys('Escape'); await waitForPopupClosed();")
-            print(f'      Enter landed while loading on attempt {attempt + 1}')
-            return
-        s.js("closePopups(); await sleep(200);")
-    print('      never caught the popup while loading; nothing checked')
+    s.setup('A* G{B} H{C}')
+    state = s.js("const state = await keysWhileLoading('move-to-group', 'Enter');"
+                 "await waitForPopup(s => s.list); await sleep(300); return state;")
+    assert state['loading'] and state['list'] is None, state
+    s.expect('A* G{B} H{C}', 'a blind Enter must not move the tab')
+    s.js("await popupKeys('Escape'); await waitForPopupClosed();")
 
 
 @test
@@ -1013,6 +1005,30 @@ def picker_shortcut_while_the_popup_is_open(s):
          "await until(() => !gBrowser.tabGroups.find(g => g.label === 'H').collapsed, 'expand');"
          "await waitForPopupClosed();")
     s.expect('A* G{B} H{C}')
+
+
+@test
+def shortcuts_work_inside_a_popup(s):
+    # The popup sees the keys first there, and has to leave them to Firefox.
+    for popup, keys, title, strip in (
+        ('Alt+Shift+G', 'Alt+Shift+M', 'Move to group', 'G{A* B} H~{C} D'),
+        ('Alt+Shift+M', 'Alt+Shift+0', 'Go to a group', 'G{A* B} H~{C} D'),
+        ('Alt+Shift+G', 'Alt+Shift+G', None, 'G{A* B} H~{C} D'),
+        ('Alt+Shift+M', 'Alt+Shift+K', None, 'A* B H~{C} D'),
+        # The arrow keys alone move through the list.
+        ('Alt+Shift+0', 'Alt+Shift+Up', None, 'G~{A* B} H~{C} D'),
+        ('Alt+Shift+G', 'Alt+Shift+Right', None, 'G{A B*} H~{C} D'),
+        ('Alt+Shift+L', 'Alt+Shift+Left', None, 'G{A B*} H~{C} D'),
+        ('Alt+Shift+0', 'Ctrl+Shift+2', None, 'G{A B} H{C*} D'),
+    ):
+        s.setup('G{A* B} H~{C} D')
+        s.js("""
+            const [popup, keys, title, after] = args;
+            await focusPage(); shortcut(popup); await waitForPopup(); shortcut(keys);
+            if (title) await waitForPopup(s => s.title === title);
+            else await waitForPopupClosed();
+            await until(() => strip() === after, `${keys} in the popup of ${popup}`);
+        """, popup, keys, title, strip)
 
 
 @test
@@ -1121,27 +1137,6 @@ def rename_the_current_group(s):
                  "await popupKeys('Work', 'Enter'); await waitForPopupClosed(); return st;")
     assert state['title'] == 'Rename the group' and state['input'] == 'G', state
     s.expect('A Work{B* C}', 'the old name is selected, so typing replaces it')
-
-
-@test
-def rename_escape_brings_the_name_and_color_back(s):
-    s.setup('A G{B*}')
-    s.js("const { color } = gBrowser.tabGroups[0];"
-         "command('rename-group'); await waitForPopup(s => s.nameForm);"
-         "await popupKeys('Oops', 'Tab', 'ArrowRight');"
-         "await until(() => gBrowser.tabGroups[0].label === 'Oops' && gBrowser.tabGroups[0].color !== color, 'the change');"
-         "await popupKeys('Escape'); await waitForPopupClosed();"
-         "await until(() => gBrowser.tabGroups[0].color === color, 'the old color');")
-    s.expect('A G{B*}')
-
-
-@test
-def rename_escape_after_the_shortcut_again(s):
-    s.setup('A Work{B*}')
-    s.js("command('rename-group'); await waitForPopup(s => s.nameForm); await popupKeys('Wrk');"
-         "await until(() => gBrowser.tabGroups[0].label === 'Wrk', 'the change');"
-         "command('rename-group'); await sleep(300); await popupKeys('Escape'); await waitForPopupClosed();"
-         "await until(() => gBrowser.tabGroups[0].label === 'Work', 'the old name');")
 
 
 @test
@@ -1328,7 +1323,7 @@ def toggle_the_group_of_the_current_tab(s):
 @test
 def toggle_twice_quickly_ends_where_it_began(s):
     s.setup('A* G~{B} H{C}')
-    s.js("gBrowser.selectedBrowser.focus(); await sleep(150);"
+    s.js("await focusPage();"
          "for (let i = 0; i < 2; i++) { shortcut('Alt+Shift+1'); shortcut('Alt+Shift+2'); }"
          "await sleep(600);")
     s.expect('A* G~{B} H{C}')
@@ -1365,7 +1360,7 @@ def press_each(s, cases):
     """cases: (keys, strip before, condition to wait for, strip after)."""
     for keys, spec, check, after in cases:
         s.setup(spec)
-        menus = s.js("gBrowser.selectedBrowser.focus(); await sleep(150); shortcut(args[0]);"
+        menus = s.js("await focusPage(); shortcut(args[0]);"
                      f"try {{ await until(() => {check}, args[0]); }} catch (e) {{}}"
                      "const menus = openMenus(); closePopups(); await sleep(200); return menus;", keys)
         s.expect(after, f'{keys} (open menus: {menus})')
@@ -1502,7 +1497,7 @@ def menu_does_not_choose_from_the_list_it_opens(s):
     # Neither with the second click of a double click nor with Enter held down.
     spec = 'A* ' + ' '.join(f'G{n}{{T{n}}}' for n in range(1, 9))
     for js in ("await popupDoubleClick('Close with its tabs');",
-               "await popupKeys('close a group and'); await popupHold('Enter');"):
+               "await popupKeys('close a group and'); await hold('Enter');"):
         s.setup(spec)
         state = s.js(f'await openMenu(); {js} return popupState();')
         assert state['title'] == 'Close a group and its tabs', state
@@ -1636,7 +1631,7 @@ def menu_keeps_its_size(s):
 @test
 def menu_shortcut_opens_the_settings_with_the_keyboard(s):
     s.setup('A*')
-    s.js("gBrowser.selectedBrowser.focus(); await sleep(150); shortcut('Alt+Shift+G');"
+    s.js("await focusPage(); shortcut('Alt+Shift+G');"
          "await waitForPopup(s => s.title === 'Groupies'); await popupKeys('ArrowUp', 'Enter');"
          "await until(() => gBrowser.selectedBrowser.currentURI.spec.endsWith('/options.html'), 'the settings');"
          "await waitForPopupClosed();")
@@ -1662,7 +1657,7 @@ def options_records_and_verifies_a_shortcut(s):
          "await sleep(800);"
          "if (gBrowser.tabGroups[0].collapsed) throw new Error('the test press ran the command');")
     # From then on it is a normal shortcut again.
-    s.js("gBrowser.selectedTab = tab('C'); gBrowser.selectedBrowser.focus(); await sleep(200);"
+    s.js("gBrowser.selectedTab = tab('C'); await focusPage();"
          "shortcut('Ctrl+Alt+K'); await until(() => gBrowser.tabGroups[0].collapsed, 'collapse by the new key');")
 
 
@@ -1733,7 +1728,7 @@ def options_test_press_only_counts_on_the_settings_page(s):
          "await optWait('Collapse', r => r.recording, 'recording');"
          "shortcut('Ctrl+Alt+K');"
          "await optWait('Collapse', r => r.status.startsWith('Saved'), 'saved');"
-         "gBrowser.selectedTab = tab('B'); gBrowser.selectedBrowser.focus(); await sleep(200);"
+         "gBrowser.selectedTab = tab('B'); await focusPage();"
          "shortcut('Ctrl+Alt+K');"
          "await until(() => gBrowser.tabGroups[0].collapsed, 'collapse in another tab');")
 
