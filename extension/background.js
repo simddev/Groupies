@@ -557,11 +557,12 @@ settleShortcuts().catch(error => console.error('Groupies: could not set the shor
 // run of these would do something else: close the next group as well, or open a
 // list once the current group is done.
 const ONCE = ['new-group', 'collapse-group', 'expand-group', 'ungroup', 'close-group'];
-// A key waits before it repeats, by default for up to 660 ms.
-const REPEAT_WAIT = 750;
+// A key waits before it repeats, by default for up to 660 ms, and on a busy
+// computer for a while longer.
+const REPEAT_WAIT = 1000;
 // Firefox passes keys on to the page first, and one that is not ready yet, like
-// that of the next tab when a group has closed, holds the repeats back for
-// longer than that. Then they arrive together, and a new press arrives alone.
+// that of the next tab when a group has closed, can hold the repeats back for
+// even longer. Then they arrive together, and a new press arrives alone.
 const ALONE_WAIT = 150;
 let last = {};       // { command, time }
 let waiting = null;  // a second press that may be a repeat: { run, timer }

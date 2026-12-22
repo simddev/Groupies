@@ -158,7 +158,7 @@ def close_group_closes_its_tabs(s):
 def close_group_held_down_closes_one_group(s):
     s.setup('A G{B* C} H{D E} I{F} J')
     s.js("await focusPage(); await hold('Alt+Shift+W');"
-         "await until(() => gBrowser.tabGroups.length < 3, 'the group to close'); await focusPage(); await sleep(800);")
+         "await until(() => gBrowser.tabGroups.length < 3, 'the group to close'); await focusPage(); await sleep(1200);")
     s.expect('A H{D* E} I{F} J')
     # Pressed again later, it counts again.
     s.js("shortcut('Alt+Shift+W'); await until(() => gBrowser.tabGroups.length < 2, 'the next group to close');")
@@ -169,7 +169,7 @@ def close_group_held_down_closes_one_group(s):
 def close_group_held_down_while_the_next_page_loads_closes_one_group(s):
     # Its page gets the keys first, and can hold the repeats back for a while.
     s.setup('A G{B* C} H{D E} I{F} J')
-    s.js("command('close-group'); await until(() => gBrowser.tabGroups.length < 3, 'the group to close'); await sleep(900);"
+    s.js("command('close-group'); await until(() => gBrowser.tabGroups.length < 3, 'the group to close'); await sleep(1200);"
          "for (let i = 0; i < 3; i++) command('close-group'); await sleep(500);")
     s.expect('A H{D* E} I{F} J')
 
@@ -179,7 +179,7 @@ def close_group_again_and_open_a_list(s):
     # The second press waits to see whether the key is held down, but not when
     # another shortcut follows. Run after that, it would close the list.
     s.setup('A G{B* C} H{D E} I{F} J')
-    title = s.js("command('close-group'); await until(() => gBrowser.tabGroups.length < 3, 'the group to close'); await sleep(900);"
+    title = s.js("command('close-group'); await until(() => gBrowser.tabGroups.length < 3, 'the group to close'); await sleep(1200);"
                  "command('close-group'); command('go-to-group');"
                  "const { title } = await waitForPopup(); await sleep(300); return popupOpen() && title;")
     assert title == 'Go to a group', title
@@ -1710,7 +1710,7 @@ def options_records_and_verifies_a_shortcut(s):
     assert got == 'Ctrl+Alt+K', got
     # The test press is reported, not acted on: the group must stay expanded.
     s.js("shortcut('Ctrl+Alt+K'); await optWait('Collapse', r => r.status === 'Works.', 'Works.');"
-         "await sleep(800);"
+         "await sleep(1200);"
          "if (gBrowser.tabGroups[0].collapsed) throw new Error('the test press ran the command');")
     # From then on it is a normal shortcut again.
     s.js("gBrowser.selectedTab = tab('C'); await focusPage();"
