@@ -73,7 +73,8 @@ class Session:
         return self.js('return strip();')
 
     def expect(self, spec, what=''):
-        actual = self.strip()
+        # A slow computer gets a while to get there.
+        actual = self.js('await until(() => strip() === args[0], args[0]).catch(() => {}); return strip();', spec)
         if actual != spec:
             raise AssertionError(f'{what}\n  expected: {spec}\n  actual:   {actual}')
 

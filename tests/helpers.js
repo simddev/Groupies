@@ -128,7 +128,8 @@ function popupOpen() {
 
 // The page of the popup is in a process of its own, where this script tells what
 // it shows and clicks in it.
-const POPUP_FRAME_SCRIPT = `
+const POPUP_FRAME_SCRIPT = `if (!this.isScripted) {
+this.isScripted = true;
 let released = 0;
 addEventListener('keyup', e => { if (e.key !== 'Shift') released++; }, true);
 addMessageListener('test:dump', () => {
@@ -203,8 +204,7 @@ addMessageListener('test:blur', ({ data: tell }) => {
   if (tell) content.dispatchEvent(new content.FocusEvent('focus'));
   sendAsyncMessage('test:blurred', { left, after: name() });
 });
-`;
-
+}`;
 
 // Firefox may load a popup in one <browser> and then move the page into the
 // panel's own, so look the element up fresh every time.
@@ -228,27 +228,26 @@ async function popupState(timeout) {
   return readKeys(await popupRequest('test:dump', 'test:dumped', null, timeout));
 }
 
-// The frame script moves with the page when Firefox swaps browsers, so ask
-// the page whether it already has one rather than marking the element. A
-// second copy would type every key twice.
-async function scriptPopup() {
-  if (await popupState(300)) return;
-  popupBrowser().messageManager.loadFrameScript('data:,' + encodeURIComponent(POPUP_FRAME_SCRIPT), false);
+// Does nothing when the page of the popup has the script already.
+function scriptPopup() {
+  popupBrowser()?.messageManager.loadFrameScript('data:,' + encodeURIComponent(POPUP_FRAME_SCRIPT), false);
 }
 
 // Waits for the popup to open, render and have the focus.
 async function waitForPopup(ready = s => s.list || s.message || s.nameForm) {
   await until(popupOpen, 'the popup to open');
   await until(popupBrowser, 'the popup browser');
-  await scriptPopup();
   const start = Date.now();
-  let state;
+  let state = null;
   while (Date.now() - start < 5000) {
-    state = await popupState(500);
-    if (state && ready(state)) break;
+    // The script moves with the page when Firefox puts it into another
+    // <browser>, but it is gone when it was in the one that got replaced.
+    if (!state) scriptPopup();
+    state = await popupState(100);
+    if (state && !state.loading && ready(state)) break;
     await sleep(25);
   }
-  if (!state || !ready(state)) throw new Error('popup did not render: ' + JSON.stringify(state));
+  if (!state || state.loading || !ready(state)) throw new Error('popup did not render: ' + JSON.stringify(state));
   await untilPopupHasFocus();
   await sleep(50);
   return state;
@@ -314,7 +313,7 @@ async function popupDoubleClick(label) {
 // Waits for the first moment keys arrive in the popup: what a fast typist meets.
 async function popupFocused() {
   await untilPopupHasFocus();
-  await scriptPopup();
+  scriptPopup();
 }
 
 // A popup that has the focus and does not know yet what to show, because
