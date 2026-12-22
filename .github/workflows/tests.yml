@@ -1,0 +1,52 @@
+name: Tests
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    # Every Monday, to find out early when a new Firefox changes something.
+    - cron: '23 6 * * 1'
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    name: Lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: npx --yes web-ext lint --source-dir extension --warnings-as-errors
+
+  tests:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # The Firefox that comes with GitHub's machines is the current one.
+          - { name: Linux, runner: ubuntu-latest }
+          - { name: Windows, runner: windows-latest }
+          - { name: macOS, runner: macos-latest }
+          - name: Oldest Firefox supported
+            runner: ubuntu-latest
+            firefox: https://archive.mozilla.org/pub/firefox/releases/142.0/linux-x86_64/en-US/firefox-142.0.tar.xz
+          - name: Firefox Beta
+            runner: ubuntu-latest
+            firefox: https://download.mozilla.org/?product=firefox-beta-latest-ssl&os=linux64&lang=en-US
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.x'
+      - name: Get Firefox
+        if: matrix.firefox
+        env:
+          URL: ${{ matrix.firefox }}
+        run: |
+          curl -sSfL "$URL" | tar -xJ -C "$RUNNER_TEMP"
+          echo "GROUPIES_BROWSER=$RUNNER_TEMP/firefox/firefox" >> "$GITHUB_ENV"
+      - run: python tests/run.py -j 2

@@ -1,0 +1,25 @@
+name: Report a problem
+description: Something does not work the way it should
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        A shortcut that does nothing, or something else? The
+        [guide](https://github.com/simddev/Groupies/blob/main/docs/guide.md#when-a-shortcut-does-nothing)
+        lists the usual reasons.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What happens?
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      description: Groupies (at the bottom of its settings), the browser and the operating system.
+      placeholder: Groupies 0.5.0, Firefox 162, Windows 11
+    validations:
+      required: true
