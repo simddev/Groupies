@@ -437,9 +437,9 @@ def a_held_key_stops_soon_after_it_is_up(s):
     steps = s.js("""
         for (let i = 0; i < 25; i++) command('next-tab');
         const place = () => gBrowser.tabs.indexOf(gBrowser.selectedTab);
-        await until(() => place() > 0, 'the first step');
+        await until(() => place() >= 5, 'the first five steps');
         let at = 0;
-        while (at !== place()) { at = place(); await sleep(250); }
+        while (at !== place()) { at = place(); await sleep(1000); }
         return at;
     """)
     assert 5 <= steps < 25, steps

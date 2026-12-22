@@ -129,6 +129,8 @@ function popupOpen() {
 // The page of the popup is in a process of its own, where this script tells what
 // it shows and clicks in it.
 const POPUP_FRAME_SCRIPT = `
+let released = 0;
+addEventListener('keyup', e => { if (e.key !== 'Shift') released++; }, true);
 addMessageListener('test:dump', () => {
   const d = content.document;
   const text = id => { const n = d.getElementById(id); return n && !n.hidden ? n.textContent : null; };
@@ -157,6 +159,8 @@ addMessageListener('test:dump', () => {
     pointsAt: d.getElementById(d.getElementById('input').getAttribute('aria-activedescendant'))?.ariaLabel ?? null,
     active: d.activeElement && (d.activeElement.id || d.activeElement.className || d.activeElement.localName),
     loading: d.body.classList.contains('loading'),
+    // How many keys have gone down and up again.
+    released,
     height: d.body.offsetHeight,
   });
 });
@@ -268,24 +272,31 @@ async function untilPopupHasFocus() {
 }
 
 // Keys go to the page of the current tab. Right after a tab switch, that page
-// may not be there yet, and Firefox drops what is pressed.
+// may not be there yet, and Firefox drops what is pressed or holds it back.
 async function focusPage() {
-  gBrowser.selectedBrowser.focus();
+  const b = gBrowser.selectedBrowser;
+  b.focus();
   await until(() => !gBrowser._switcher
-    && Services.focus.focusedContentBrowsingContext === gBrowser.selectedBrowser.browsingContext, 'the page to get the focus');
+    && Services.focus.focusedContentBrowsingContext === b.browsingContext, 'the page to get the focus');
+  await new Promise(resolve => {
+    const l = () => { b.messageManager.removeMessageListener('test:there', l); resolve(); };
+    b.messageManager.addMessageListener('test:there', l);
+    b.messageManager.loadFrameScript("data:,sendAsyncMessage('test:there')", false);
+  });
 }
 
 // Keys typed while the popup has the focus: popupKeys('Work', 'Enter').
 async function popupKeys(...keys) {
-  for (const k of keys) {
-    if (k in NAMED) press(k, [], popupWindow);
-    else for (const ch of k) press(ch, /[A-Z]/.test(ch) ? ['Shift'] : [], popupWindow);
-  }
-  // The popup has seen them all once it answers, unless they closed it.
-  await Promise.race([
-    popupState().catch(() => null),
-    until(() => !popupOpen(), 'the popup to close', 30000).catch(() => null),
-  ]);
+  const all = keys.flatMap(k => k in NAMED ? k : [...k]);
+  const { released } = await popupState();
+  for (const k of all) press(k, /^[A-Z]$/.test(k) ? ['Shift'] : [], popupWindow);
+  // Until the popup has seen them all, or they have closed it. That it answers
+  // is not enough: Firefox 163 can pass on a message before earlier keys.
+  const closed = until(() => !popupOpen(), 'the popup to get ' + keys.join(' ')).then(() => null);
+  closed.catch(() => {});
+  let state;
+  do state = await Promise.race([popupState().catch(() => null), closed]);
+  while (state && state.released < released + all.length);
 }
 
 // A click in the popup, which may close it before it can answer.
