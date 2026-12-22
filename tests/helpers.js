@@ -83,6 +83,9 @@ async function startClean() {
     closePopups();
     await sleep(20);
   }
+  // The same command again within a second counts as a key held down. With
+  // another one in between, even one that does not exist, it does not.
+  command('none');
   for (const [name, value] of [['askName', true], ['collapseOthers', false]]) {
     if ((await getOption(name) ?? value) !== value) await setOption(name, value);
   }
