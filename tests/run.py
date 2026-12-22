@@ -1515,13 +1515,6 @@ def menu_opens_while_groupies_is_starting(s):
     # the popup cannot call it.
     s.setup('A* G{B}')
     s.js("""
-        const { browsingContext } = [...ext.views].find(v => v.viewType === 'background').xulBrowser;
-        const inBackground = async body => {
-          const mm = browsingContext.top.embedderElement.messageManager;
-          const done = new Promise(r => mm.addMessageListener('test:ran', function l() { mm.removeMessageListener('test:ran', l); r(); }));
-          mm.loadFrameScript('data:,' + encodeURIComponent(`{ const w = content.wrappedJSObject; ${body} sendAsyncMessage('test:ran'); }`), false);
-          await done;
-        };
         await inBackground('w.saved = w.popupOpened; w.popupOpened = popup => (typeof popup === "number" ? w.saved(popup) : undefined);');
         try {
           const { list } = await openMenu();
@@ -2076,6 +2069,7 @@ def run(tests):
         b.install_addon(EXT)
         time.sleep(0.5)
         s = Session(b)
+        print(s.js("return `${Services.appinfo.name} ${Services.appinfo.version}, ${Services.appinfo.OS}`;"))
         s.js('await waitForStart();')
         # The first command in a new browser can take two seconds, all others
         # take milliseconds.
@@ -2102,8 +2096,14 @@ def run_side_by_side(jobs, words):
     parts = [subprocess.Popen([*command, f'--part={n}/{jobs}'], stdout=subprocess.PIPE,
                               stderr=subprocess.STDOUT, encoding='utf-8') for n in range(jobs)]
     passed = failed = 0
+    browser = None
     for part in parts:
         *lines, summary = part.communicate()[0].rstrip().split('\n')
+        # Every part starts with the browser it ran in; once is enough.
+        if lines and lines[0] == browser:
+            del lines[0]
+        elif lines:
+            browser = lines[0]
         counts = re.fullmatch(r'(\d+) passed, (\d+) failed', summary)
         if counts:
             passed += int(counts[1])

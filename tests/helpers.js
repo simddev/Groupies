@@ -75,13 +75,33 @@ function strip(w = win) {
 // What every test starts with: the settings and shortcuts as they are at first,
 // and no popup, which would take the Esc key from the window.
 async function startClean() {
-  closePopups();
+  // A popup that the last test did not wait for may still be on its way on a
+  // slow computer, and would open in the middle of this one.
+  const start = Date.now();
+  while (popupOpen() || await inBackground('return w.isPending();')) {
+    if (Date.now() - start > 10000) throw new Error('a popup of the last test does not close');
+    closePopups();
+    await sleep(20);
+  }
   for (const [name, value] of [['askName', true], ['collapseOthers', false]]) {
     if ((await getOption(name) ?? value) !== value) await setOption(name, value);
   }
   for (const { name, shortcut } of await ext.shortcuts.allCommands()) {
     if (shortcut !== manifestKey(name)) await ext.shortcuts.resetCommand(name);
   }
+}
+
+// Runs code in the background page of Groupies, with w for its window.
+async function inBackground(code) {
+  const { browsingContext } = [...ext.views].find(v => v.viewType === 'background').xulBrowser;
+  const mm = browsingContext.top.embedderElement.messageManager;
+  const answer = new Promise(resolve => {
+    const l = m => { mm.removeMessageListener('test:ran', l); resolve(m.data); };
+    mm.addMessageListener('test:ran', l);
+  });
+  mm.loadFrameScript('data:,' + encodeURIComponent(
+    `sendAsyncMessage('test:ran', (w => { ${code} })(content.wrappedJSObject));`), false);
+  return answer;
 }
 
 // The default of a command here, as Firefox has it.
