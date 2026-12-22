@@ -1,6 +1,7 @@
 """End-to-end tests for Groupies in a headless LibreWolf or Firefox.
 
     python3 tests/run.py                 every test
+    python3 tests/run.py -j 4            every test, split over four browsers
     python3 tests/run.py picker options  tests whose names contain a word
 
 Each run starts the browser with a fresh profile and the extension installed
@@ -12,9 +13,11 @@ G{...} a group labelled G, ~ a collapsed group, ^ a pinned tab, {..} an
 unnamed group and + a tab the extension opened itself.
 """
 
+import argparse
 import os
 import re
 import shutil
+import subprocess
 import sys
 import time
 
@@ -93,6 +96,7 @@ def new_group_keeps_the_tab_in_place(s):
 
 @test
 def new_group_takes_all_selected_tabs(s):
+    s.js("await setOption('askName', false);")
     s.setup('A B* C D')
     s.js("gBrowser.addToMultiSelectedTabs(tab('C')); command('new-group');"
          "await until(() => gBrowser.tabGroups.length === 1, 'a group');")
@@ -197,6 +201,109 @@ def close_group_in_a_private_window(s):
 
 
 @test
+def close_group_asks_a_page_only_once(s):
+    # The id of a group's only tab is listed many times, see the background.
+    s.setup('A*')
+    asked, left = s.js("""
+        const t = gBrowser.addTrustedTab(ASKS);
+        await until(() => t.linkedBrowser.hasBeforeUnload, 'the page that asks');
+        gBrowser.addTabGroup([t], { label: 'G', insertBefore: t });
+        gBrowser.selectedTab = t; await sleep(300);
+        const asked = await answerPages(win, 'leave', () => command('close-group'));
+        const left = strip();
+        dropTabs(win, [t]);
+        return [asked, left];
+    """)
+    assert (asked, left) == (1, 'A*'), (asked, left)
+
+
+@test
+def close_group_in_a_private_window_stops_at_a_page_that_stays(s):
+    left = s.js("""
+        return await inNewWindow({ private: true }, async pw => {
+          const pg = pw.gBrowser;
+          const tabs = [ASKS, 'about:robots', 'about:license'].map(u => pg.addTrustedTab(u));
+          await until(() => tabs[0].linkedBrowser.hasBeforeUnload, 'the page that asks');
+          pg.addTabGroup(tabs, { label: 'P', insertBefore: tabs[0] });
+          pg.selectedTab = tabs[1]; await sleep(300);
+          await answerPages(pw, 'stay', () => command('close-group'));
+          const left = tabs.filter(t => t.parentNode && !t.closing).map(t => tabs.indexOf(t));
+          dropTabs(pw, tabs);
+          return left;
+        });
+    """)
+    assert left == [0, 2], f'tabs left in the group: {left}'
+
+
+@test
+def close_group_holding_every_tab_when_a_page_stays(s):
+    # Nothing closes, so the new tab that kept the window open goes again.
+    s.setup('A*')
+    after = s.js("""
+        const tabs = [ASKS, 'about:robots'].map(u => gBrowser.addTrustedTab(u));
+        await until(() => tabs[0].linkedBrowser.hasBeforeUnload, 'the page that asks');
+        gBrowser.selectedTab = tabs[0];
+        gBrowser.removeTab(tab('A'));
+        gBrowser.addTabGroup(tabs, { label: 'G', insertBefore: tabs[0] }); await sleep(300);
+        await answerPages(win, 'stay', () => command('close-group'));
+        const after = strip();
+        gBrowser.addTrustedTab('about:blank');
+        dropTabs(win, tabs);
+        return after;
+    """)
+    assert after in ('G{+* +}', 'G{+ +*}'), after
+
+
+@test
+def closed_one_tab_group_comes_back_as_a_group(s):
+    s.setup('A*')
+    s.js("const t = gBrowser.addTrustedTab('about:robots'); await sleep(1200);"
+         "gBrowser.addTabGroup([t], { label: 'Solo', insertBefore: t });"
+         "gBrowser.selectedTab = t; await sleep(300);"
+         "command('close-group'); await until(() => !gBrowser.tabGroups.length, 'close'); await sleep(500);")
+    s.expect('A*')
+    s.js("win.document.getElementById('History:UndoCloseTab').doCommand();"
+         "await until(() => gBrowser.tabGroups[0]?.label === 'Solo', 'the group to come back');")
+
+
+@test
+def firefox_view_stays_out_of_groups(s):
+    s.js("await setOption('askName', false);")
+    s.setup('A G{B}')
+    s.js("""
+        const view = await openFirefoxView();
+        try {
+          for (const name of ['new-group', 'move-to-group', 'remove-from-group']) {
+            command(name); await sleep(400);
+            if (popupOpen()) throw new Error(name + ' opened the popup');
+            if (view.group || strip() !== 'A G{B} View*') throw new Error(name + ': ' + strip());
+          }
+          command('next-group'); await until(() => tab('B').selected, 'the group');
+        } finally { gBrowser.removeTab(view); }
+    """)
+
+
+@test
+def close_the_last_group_with_firefox_view_open(s):
+    # Firefox closes a window that has only hidden tabs left.
+    for tabs in (1, 2):
+        after = s.js("""
+            return await inNewWindow({}, async w => {
+              const g = w.gBrowser, first = g.selectedTab;
+              const tabs = Array.from({ length: args[0] }, () => g.addTrustedTab('about:robots'));
+              await openFirefoxView(w);
+              g.removeTab(first);
+              g.selectedTab = tabs[0];
+              g.addTabGroup(tabs, { label: 'Only' }); await sleep(400);
+              command('close-group');
+              await until(() => w.closed || !g.tabGroups.length, 'close'); await sleep(300);
+              return w.closed ? 'closed' : g.visibleTabs.length;
+            });
+        """, tabs)
+        assert after == 1, f'group of {tabs}: the window is {after}'
+
+
+@test
 def remove_from_group_middle_tab_goes_after_the_group(s):
     s.setup('A G{B C* D} E')
     s.js("command('remove-from-group'); await until(() => !tab('C').group, 'ungroup');")
@@ -215,6 +322,35 @@ def remove_from_group_outside_a_group_does_nothing(s):
     s.setup('A* G{B}')
     s.js("command('remove-from-group'); await sleep(300);")
     s.expect('A* G{B}')
+
+
+# ── New tabs in a group ─────────────────────────────────────────────────────
+
+@test
+def new_tab_opens_at_the_end_of_the_current_group(s):
+    s.setup('A G{B* C} D')
+    focused = s.js("command('new-tab'); await until(() => gBrowser.tabs.length === 5, 'a new tab');"
+                   "await sleep(200); return win.gURLBar.focused;")
+    s.expect('A G{B C +*} D')
+    assert focused, 'the address bar should have the focus, as after Ctrl+T'
+    s.js("gBrowser.removeTab(gBrowser.selectedTab); await sleep(100);")
+    s.expect('A G{B* C} D', 'closing it goes back to where it was opened')
+
+
+@test
+def new_tab_in_a_collapsed_group_expands_it(s):
+    s.setup('G~{A* B}')
+    s.js("command('new-tab'); await until(() => gBrowser.tabs.length === 3, 'a new tab'); await sleep(200);")
+    s.expect('G{A B +*}')
+
+
+@test
+def new_tab_from_outside_asks_for_the_group(s):
+    s.setup('A* G{B} H~{C D} E')
+    s.js("command('new-tab'); await waitForPopup(s => s.title === 'Open a new tab in a group');"
+         "await popupKeys('h', 'Enter'); await waitForPopupClosed();"
+         "await until(() => gBrowser.tabs.length === 6, 'a new tab'); await sleep(200);")
+    s.expect('A G{B} H{C D +*} E')
 
 
 # ── Pickers ─────────────────────────────────────────────────────────────────
@@ -245,7 +381,7 @@ def shortcut_pressed_in_the_open_popup(s):
                  "press('ArrowDown', ['Alt', 'Shift']);"
                  "const state = await waitForPopup(s => s.title === 'Expand a group');"
                  "await popupKeys('Escape'); await waitForPopupClosed(); return state;")
-    assert state['list'] == ['>H1 tabAlt+Shift+2'], state
+    assert state['list'] == ['>H, collapsed, 1 tab, Alt+Shift+2'], state
 
 
 @test
@@ -300,6 +436,28 @@ def expand_from_an_expanded_group_offers_the_collapsed_ones(s):
 
 
 @test
+def collapse_and_expand_all_groups(s):
+    s.setup('A* G{B} H~{C} I{D}')
+    state = s.js("command('collapse-group'); const st = await waitForPopup();"
+                 "await popupKeys('ArrowUp', 'Enter');"
+                 "await until(() => gBrowser.tabGroups.every(g => g.collapsed), 'collapse all');"
+                 "await waitForPopupClosed(); return st;")
+    assert state['list'][-1] == 'All groups, 2 groups', state
+    s.expect('A* G~{B} H~{C} I~{D}')
+    s.js("command('expand-group'); await waitForPopup(); await popupKeys('all', 'Enter');"
+         "await until(() => !gBrowser.tabGroups.some(g => g.collapsed), 'expand all');")
+    s.expect('A* G{B} H{C} I{D}')
+
+
+@test
+def all_groups_is_not_offered_for_a_single_one(s):
+    s.setup('A* G{B} H~{C}')
+    state = s.js("command('collapse-group'); const st = await waitForPopup();"
+                 "await popupKeys('Escape'); await waitForPopupClosed(); return st;")
+    assert [item.lstrip('>')[0] for item in state['list']] == ['G'], state
+
+
+@test
 def close_picker_when_not_in_a_group(s):
     s.setup('A* G{B} H{C}')
     s.js("command('close-group'); await waitForPopup(); await popupKeys('ArrowDown', 'Enter');"
@@ -323,10 +481,22 @@ def picker_escape_changes_nothing(s):
 
 
 @test
-def typing_before_the_popup_has_loaded(s):
+def typing_as_soon_as_the_popup_has_the_focus(s):
+    for attempt in range(3):
+        s.setup('A* G{B} H{C}')
+        s.js("command('move-to-group'); await popupFocused(); await popupKeys('H', 'Enter');"
+             "await until(() => tab('A').group, 'move'); await waitForPopupClosed();")
+        s.expect('G{B} H{A* C}')
+        s.setup('A*')
+        s.js("command('new-group'); await popupFocused(); await popupKeys('Fast', 'Enter');"
+             "await waitForPopupClosed(); await until(() => gBrowser.tabGroups[0]?.label === 'Fast', 'the name');")
+        s.expect('Fast{A*}')
+
+
+@test
+def typing_before_the_popup_knows_what_to_show(s):
     s.setup('A* G{B} H{C}')
-    # Keys go in as soon as the page exists, without waiting for it to render.
-    state = s.js("command('move-to-group'); const state = await focusPopupEarly();"
+    state = s.js("command('move-to-group'); const state = await popupLoaded();"
                  "await popupKeys('H', 'Enter');"
                  "await until(() => tab('A').group, 'move');"
                  "return state;")
@@ -335,25 +505,15 @@ def typing_before_the_popup_has_loaded(s):
 
 
 @test
-def typing_a_name_before_the_popup_has_loaded(s):
-    s.js("await setOption('askName', true);")
-    s.setup('A*')
-    s.js("command('new-group'); await focusPopupEarly();"
-         "await popupKeys('Fast', 'Enter'); await waitForPopupClosed();"
-         "await until(() => gBrowser.tabGroups[0]?.label === 'Fast', 'title');")
-    s.expect('Fast{A*}')
-
-
-@test
-def enter_alone_before_the_popup_has_loaded_does_nothing(s):
+def enter_alone_before_the_popup_knows_what_to_show_does_nothing(s):
     # Only meaningful if the Enter lands while the popup is still loading,
     # which is a matter of timing, so try a few times. The page itself says
     # whether it was loading when the key arrived.
     for attempt in range(10):
         s.setup('A* G{B} H{C}')
-        log = s.js("command('move-to-group'); await focusPopupEarly();"
-                   "const log = await popupKeys('Enter'); await waitForPopup(); await sleep(300); return log;")
+        log = s.js("command('move-to-group'); await popupLoaded(); return await popupKeys('Enter');")
         if log and log[0]['loading']:
+            s.js("await waitForPopup(); await sleep(300);")
             s.expect('A* G{B} H{C}', 'a blind Enter must not move the tab')
             s.js("await popupKeys('Escape'); await waitForPopupClosed();")
             print(f'      Enter landed while loading on attempt {attempt + 1}')
@@ -366,12 +526,23 @@ def enter_alone_before_the_popup_has_loaded_does_nothing(s):
 def popup_input_takes_the_focus_back(s):
     # As the panel opens, Firefox can move the popup's page into another
     # <browser>, and the input box loses the focus if it is mid-move then.
-    # The page only finds out when its window gets the focus, with nothing
-    # focused in it, and has to give the input box the focus again.
+    # The page finds out when its window gets the focus, with nothing focused
+    # in it, and has to give the input box the focus again.
     s.setup('A* G{B} H{C}')
     focus = s.js("command('move-to-group'); await waitForPopup();"
-                 "return popupRequest('test:refocus', 'test:refocused');")
+                 "return popupRequest('test:blur', 'test:blurred', true);")
     assert focus == {'left': 'body', 'after': 'input'}, focus
+    s.js("await popupKeys('H', 'Enter'); await until(() => tab('A').group, 'move');")
+    s.expect('G{B} H{A* C}', 'the H went into the input box')
+
+
+@test
+def typing_goes_to_the_input_when_nothing_has_the_focus(s):
+    # As after a click on the title of the popup.
+    s.setup('A* G{B} H{C}')
+    focus = s.js("command('move-to-group'); await waitForPopup();"
+                 "return popupRequest('test:blur', 'test:blurred', false);")
+    assert focus == {'left': 'body', 'after': 'body'}, focus
     s.js("await popupKeys('H', 'Enter'); await until(() => tab('A').group, 'move');")
     s.expect('G{B} H{A* C}', 'the H went into the input box')
 
@@ -407,9 +578,7 @@ def picker_shortcut_while_the_popup_is_open(s):
 def new_group_shortcut_while_the_menu_is_open(s):
     s.js("await setOption('askName', true);")
     s.setup('A B*')
-    s.js("const { ExtensionParent } = ChromeUtils.importESModule('resource://gre/modules/ExtensionParent.sys.mjs');"
-         "ExtensionParent.apiManager.global.browserActionFor(ext).triggerAction(win);"
-         "await waitForPopup(s => s.title === 'Groupies');"
+    s.js("await openMenu();"
          "command('new-group');"
          "await waitForPopup(s => s.title === 'Name the new group');"
          "await popupKeys('Later', 'Enter'); await waitForPopupClosed();"
@@ -452,6 +621,39 @@ def new_group_color_from_the_keyboard(s):
     expected = order[(order.index(before) + 1) % len(order)]
     if after != expected:
         raise AssertionError(f'color went {before} -> {after}, expected {expected}')
+
+
+# ── Renaming a group ────────────────────────────────────────────────────────
+
+@test
+def rename_the_current_group(s):
+    s.setup('A G{B* C}')
+    state = s.js("command('rename-group'); const st = await waitForPopup(s => s.nameForm);"
+                 "await popupKeys('Work', 'Enter'); await waitForPopupClosed(); return st;")
+    assert state['title'] == 'Rename the group' and state['input'] == 'G', state
+    s.expect('A Work{B* C}', 'the old name is selected, so typing replaces it')
+
+
+@test
+def rename_escape_brings_the_name_and_color_back(s):
+    s.setup('A G{B*}')
+    s.js("const { color } = gBrowser.tabGroups[0];"
+         "command('rename-group'); await waitForPopup(s => s.nameForm);"
+         "await popupKeys('Oops', 'Tab', 'ArrowRight');"
+         "await until(() => gBrowser.tabGroups[0].label === 'Oops' && gBrowser.tabGroups[0].color !== color, 'the change');"
+         "await popupKeys('Escape'); await waitForPopupClosed();"
+         "await until(() => gBrowser.tabGroups[0].color === color, 'the old color');")
+    s.expect('A G{B*}')
+
+
+@test
+def rename_a_group_from_the_list(s):
+    s.setup('A* G{B} H~{C}')
+    s.js("command('rename-group'); await waitForPopup(s => s.title === 'Rename a group');"
+         "await popupKeys('h', 'Enter');"
+         "await waitForPopup(s => s.nameForm && s.input === 'H');"
+         "await popupKeys('Later', 'Enter'); await waitForPopupClosed();")
+    s.expect('A* G{B} Later~{C}')
 
 
 # ── Going to a group ────────────────────────────────────────────────────────
@@ -516,11 +718,56 @@ def go_to_group_counts_from_the_left(s):
 
 
 @test
+def go_to_group_twice_quickly_counts_twice(s):
+    s.setup('A G{B C} H{D*}')
+    s.js("gBrowser.selectedTab = tab('C'); await sleep(50); gBrowser.selectedTab = tab('D'); await sleep(50);"
+         "command('group-1'); command('group-1'); await sleep(500);")
+    s.expect('A G{B* C} H{D}', 'first the tab used last, then the first tab')
+
+
+@test
+def next_and_previous_group(s):
+    s.setup('A G{B} C* H{D} I{E}')
+    # From between two groups, to either side; then around the ends.
+    for name, target in (('next', 'D'), ('next', 'E'), ('next', 'B'), ('previous', 'E'), ('previous', 'D')):
+        s.js(f"command('{name}-group'); await until(() => tab('{target}').selected, '{name} is {target}');")
+    s.js("gBrowser.selectedTab = tab('C'); await sleep(50);"
+         "command('previous-group'); await until(() => tab('B').selected, 'the group on the left');")
+
+
+@test
+def next_group_leaves_collapsed_groups_collapsed(s):
+    s.setup('A* G~{B C} H{D}')
+    s.js("command('next-group'); await until(() => tab('B').selected, 'G');")
+    s.expect('A G~{B* C} H{D}')
+    s.js("command('next-group'); command('next-group'); await sleep(400);")
+    s.expect('A G~{B* C} H{D}', 'to H and around to G, two quick presses')
+
+
+@test
+def next_group_with_no_other_group_does_nothing(s):
+    for strip in ('G{A B*} C', 'A* B'):
+        s.setup(strip)
+        s.js("command('next-group'); command('previous-group'); await sleep(400);")
+        s.expect(strip)
+
+
+@test
+def go_picker_starts_on_the_group_used_last(s):
+    s.setup('G{A} H{B*} I{C}')
+    state = s.js("for (const n of ['C', 'B']) { gBrowser.selectedTab = tab(n); await sleep(150); }"
+                 "command('go-to-group'); const st = await waitForPopup();"
+                 "await popupKeys('Enter'); await until(() => tab('C').selected, 'back to I'); return st;")
+    assert state['list'][2].startswith('>I'), state
+    assert state['pointsAt'] == 'I, 1 tab, Ctrl+Shift+3', state
+
+
+@test
 def go_picker_shows_each_groups_shortcut(s):
     s.setup('A* G{B} H~{C}')
     state = s.js("command('go-to-group'); return await waitForPopup();")
     assert state['title'] == 'Go to a group', state
-    assert state['list'] == ['>G1 tabCtrl+Shift+1', 'H1 tabCtrl+Shift+2'], state
+    assert state['list'] == ['>G, 1 tab, Ctrl+Shift+1', 'H, collapsed, 1 tab, Ctrl+Shift+2'], state
     s.js("await popupKeys('ArrowDown', 'Enter'); await until(() => tab('C').selected, 'go to H');"
          "await waitForPopupClosed();")
     s.expect('A G{B} H{C*}')
@@ -531,8 +778,9 @@ def go_picker_numbers_eight_groups_and_the_last(s):
     s.setup('A* ' + ' '.join(f'{g}{{{t}}}' for g, t in zip('PQRSTUVWXY', 'bcdefghijk')))
     state = s.js("command('go-to-group'); const st = await waitForPopup();"
                  "await popupKeys('Escape'); await waitForPopupClosed(); return st;")
-    keys = [item.split('1 tab')[1] for item in state['list']]
-    assert keys == [f'Ctrl+Shift+{n}' for n in range(1, 9)] + ['', 'Ctrl+Shift+9'], state
+    # The number is the one to press: 9 is the last group.
+    assert state['shown'] == [[str(n), g, f'Ctrl Shift {n}'] for n, g in enumerate('PQRSTUVW', 1)] + [
+        ['', 'X', ''], ['9', 'Y', 'Alt Shift End']], state
 
 
 @test
@@ -577,7 +825,8 @@ def expand_picker_shows_the_toggle_shortcuts(s):
     # H is second in the window, though first in the list.
     s.setup('A* G{B} H~{C}')
     state = s.js("command('expand-group'); return await waitForPopup();")
-    assert state['list'] == ['>H1 tabAlt+Shift+2'], state
+    assert state['list'] == ['>H, collapsed, 1 tab, Alt+Shift+2'], state
+    assert state['shown'] == [['2', 'H', 'Alt Shift 2']], state
     s.js("closePopups();")
 
 
@@ -591,33 +840,8 @@ def nine_groups(selected):
     return ' '.join([mark('A')] + [f'{g}{{{mark(t)}}}' for g, t in NINE_GROUPS])
 
 
-@test
-def every_default_shortcut_arrives(s):
-    # On Windows and Linux, Alt with a letter that is a menu's access key
-    # opens that menu, even with Shift held, and the shortcut never arrives:
-    # Alt+Shift+E opens the Edit menu.
-    s.js("await setOption('askName', false);")
-    cases = [
-        ('Alt+Shift+N', 'A B*', 'gBrowser.tabGroups.length === 1', 'A {B*}'),
-        ('Alt+Shift+M', 'A* G{B}', 'popupOpen()', 'A* G{B}'),
-        ('Alt+Shift+R', 'G{A* B}', '!tab("A").group', 'A* G{B}'),
-        ('Alt+Shift+Up', 'G{A* B}', 'gBrowser.tabGroups[0].collapsed', 'G~{A* B}'),
-        ('Alt+Shift+Down', 'G~{A* B}', '!gBrowser.tabGroups[0].collapsed', 'G{A* B}'),
-        ('Alt+Shift+U', 'G{A* B} C', '!gBrowser.tabGroups.length', 'A* B C'),
-        ('Alt+Shift+W', 'G{A* B} C', '!gBrowser.tabGroups.length', 'C*'),
-        ('Alt+Shift+0', 'A* G{B}', 'popupOpen()', 'A* G{B}'),
-        ('Alt+Shift+G', 'A* G{B}', 'popupOpen()', 'A* G{B}'),
-    ]
-    # On Linux, Firefox's own Alt+1 to Alt+9 switch tabs; with Shift held,
-    # the digit keys must still reach Groupies.
-    for n in range(1, 10):
-        target = NINE_GROUPS[n - 1][1]
-        cases.append((f'Ctrl+Shift+{n}', nine_groups('A'), f'tab("{target}").selected', nine_groups(target)))
-        cases.append((f'Alt+Shift+{n}', nine_groups('A'), f'gBrowser.tabGroups[{n - 1}].collapsed',
-                      nine_groups('A').replace(f'{{{target}}}', f'~{{{target}}}')))
-    defaults = s.js("return Object.fromEntries((await ext.shortcuts.allCommands())"
-                    ".map(c => [c.name, c.shortcut]));")
-    assert sorted(k for k, *_ in cases) == sorted(v for v in defaults.values() if v), defaults
+def press_each(s, cases):
+    """cases: (keys, strip before, condition to wait for, strip after)."""
     for keys, spec, check, after in cases:
         s.setup(spec)
         menus = s.js("gBrowser.selectedBrowser.focus(); await sleep(150); shortcut(args[0]);"
@@ -626,15 +850,59 @@ def every_default_shortcut_arrives(s):
         s.expect(after, f'{keys} (open menus: {menus})')
 
 
+DEFAULT_KEYS = [
+    ('Alt+Shift+N', 'A B*', 'gBrowser.tabGroups.length === 1', 'A {B*}'),
+    ('Alt+Shift+C', 'G{A* B} C', 'gBrowser.tabs.length === 4', 'G{A B +*} C'),
+    ('Alt+Shift+L', 'G{A* B}', 'popupOpen()', 'G{A* B}'),
+    ('Alt+Shift+M', 'A* G{B}', 'popupOpen()', 'A* G{B}'),
+    ('Alt+Shift+R', 'G{A* B}', '!tab("A").group', 'A* G{B}'),
+    ('Alt+Shift+Up', 'G{A* B}', 'gBrowser.tabGroups[0].collapsed', 'G~{A* B}'),
+    ('Alt+Shift+Down', 'G~{A* B}', '!gBrowser.tabGroups[0].collapsed', 'G{A* B}'),
+    ('Alt+Shift+K', 'G{A* B} C', '!gBrowser.tabGroups.length', 'A* B C'),
+    ('Alt+Shift+W', 'G{A* B} C', '!gBrowser.tabGroups.length', 'C*'),
+    ('Alt+Shift+0', 'A* G{B}', 'popupOpen()', 'A* G{B}'),
+    ('Alt+Shift+X', 'A* G{B} H{C}', 'tab("B").selected', 'A G{B*} H{C}'),
+    ('Alt+Shift+Z', 'A* G{B} H{C}', 'tab("C").selected', 'A G{B} H{C*}'),
+    ('Alt+Shift+End', 'A* G{B} H{C}', 'tab("C").selected', 'A G{B} H{C*}'),
+    ('Alt+Shift+G', 'A* G{B}', 'popupOpen()', 'A* G{B}'),
+]
+# On Linux, Firefox's own Alt+1 to Alt+9 switch tabs; with Shift held, the
+# digit keys must still reach Groupies.
+GO_KEYS = [(f'Ctrl+Shift+{n}', nine_groups('A'), f'tab("{t}").selected', nine_groups(t))
+           for n, (_, t) in enumerate(NINE_GROUPS[:8], 1)]
+TOGGLE_KEYS = [(f'Alt+Shift+{n}', nine_groups('A'), f'gBrowser.tabGroups[{n - 1}].collapsed',
+                nine_groups('A').replace(f'{{{t}}}', f'~{{{t}}}'))
+               for n, (_, t) in enumerate(NINE_GROUPS, 1)]
+
+
+@test
+def every_default_shortcut_arrives(s):
+    # On Windows and Linux, Alt with a letter that is a menu's access key
+    # opens that menu, even with Shift held, and the shortcut never arrives:
+    # Alt+Shift+E opens the Edit menu.
+    s.js("await setOption('askName', false);")
+    defaults = s.js("return (await ext.shortcuts.allCommands()).map(c => c.shortcut);")
+    assert sorted(k for k, *_ in DEFAULT_KEYS + GO_KEYS + TOGGLE_KEYS) == sorted(defaults), defaults
+    press_each(s, DEFAULT_KEYS)
+
+
+@test
+def every_go_to_group_number_arrives(s):
+    press_each(s, GO_KEYS)
+
+
+@test
+def every_collapse_or_expand_number_arrives(s):
+    press_each(s, TOGGLE_KEYS)
+
+
 # ── Menu ────────────────────────────────────────────────────────────────────
 
 @test
 def toolbar_menu_runs_a_command(s):
     s.setup('A G{B*}')
-    # Menu order: new, move, remove, collapse, ... Third entry takes the tab out.
-    s.js("const { ExtensionParent } = ChromeUtils.importESModule('resource://gre/modules/ExtensionParent.sys.mjs');"
-         "ExtensionParent.apiManager.global.browserActionFor(ext).triggerAction(win);"
-         "await waitForPopup(); await popupKeys('ArrowDown', 'ArrowDown', 'Enter');"
+    # This tab: new group, move, take out.
+    s.js("await openMenu(); await popupKeys('ArrowDown', 'ArrowDown', 'Enter');"
          "await until(() => !tab('B').group, 'ungroup');")
     s.expect('A B*')
 
@@ -642,11 +910,9 @@ def toolbar_menu_runs_a_command(s):
 @test
 def toolbar_menu_opens_a_picker(s):
     s.setup('A* G~{B}')
-    # Fifth entry: expand; A is not in a group, so the picker opens in place.
-    s.js("const { ExtensionParent } = ChromeUtils.importESModule('resource://gre/modules/ExtensionParent.sys.mjs');"
-         "ExtensionParent.apiManager.global.browserActionFor(ext).triggerAction(win);"
-         "await waitForPopup(); await popupKeys('ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowDown', 'Enter');"
-         "await waitForPopup(s => s.title === 'Expand a group'); await popupKeys('Enter');"
+    # A is not in a group, so the list opens in place, without the text typed.
+    s.js("await openMenu(); await popupKeys('expand', 'Enter');"
+         "await waitForPopup(s => s.title === 'Expand a group' && s.input === ''); await popupKeys('Enter');"
          "await until(() => !gBrowser.tabGroups[0].collapsed, 'expand');")
     s.expect('A* G{B}')
 
@@ -654,16 +920,151 @@ def toolbar_menu_opens_a_picker(s):
 @test
 def toolbar_menu_goes_to_a_group(s):
     s.setup('A* G{B} H{C}')
-    state = s.js("const { ExtensionParent } = ChromeUtils.importESModule('resource://gre/modules/ExtensionParent.sys.mjs');"
-                 "ExtensionParent.apiManager.global.browserActionFor(ext).triggerAction(win);"
-                 "return await waitForPopup();")
-    labels = [re.sub(r'Alt\+Shift\+\w+$', '', item.lstrip('>')) for item in state['list']]
-    labels = [label for label in labels if label]  # the separator
-    assert len(labels) == 9 and labels[-2:] == ['Go to a group', 'Settings'], labels
-    s.js("await popupKeys(...Array(7).fill('ArrowDown'), 'Enter');"
+    s.js("await openMenu(); await popupKeys('ArrowUp', 'ArrowUp', 'ArrowUp', 'ArrowLeft');"
+         "await waitForPopup(s => s.pointsAt === 'Go to a group, Alt+Shift+0'); await popupKeys('Enter');"
          "await waitForPopup(s => s.title === 'Go to a group'); await popupKeys('ArrowDown', 'Enter');"
          "await until(() => tab('C').selected, 'go to H'); await waitForPopupClosed();")
     s.expect('A G{B} H{C*}')
+
+
+@test
+def menu_filters_the_actions(s):
+    s.setup('A* G{B}')
+    s.js("await openMenu(); await popupKeys('settings');"
+         "await waitForPopup(s => s.list?.length === 1 && s.list[0] === '>' + s.pointsAt"
+         "  && s.pointsAt === 'Open the settings to change shortcuts');"
+         "await popupKeys('x');"
+         "await waitForPopup(s => !s.list && s.message === 'No action or group matches.' && s.pointsAt === null);"
+         "await popupKeys('Enter'); await sleep(200);"
+         "if (!popupOpen()) throw new Error('Enter closed the popup');"
+         "await popupKeys('Escape'); await waitForPopupClosed();")
+
+
+@test
+def menu_shows_the_groups_with_their_numbers(s):
+    s.setup('A* ' + ' '.join(f'{g}{{{t}}}' for g, t in zip('PQRSTUVWX', 'bcdefghij')) + ' Y~{k}')
+    state = s.js("return await openMenu();")
+    # The number is the one to press: 9 is the last group.
+    assert state['chips'] == [f'{n}{g}' for n, g in enumerate('PQRSTUVW', 1)] + ['X', '9Y~'], state
+    assert state['legend'] == ['Alt Shift 1-9: collapse or expand', 'Ctrl Shift 1-8: go to'], state
+    s.js("await popupClick('.chip', 2); await until(() => tab('d').selected, 'go to R'); await waitForPopupClosed();")
+    # A shortcut the user has changed does not go with the others any more.
+    state = s.js("""
+        await ext.shortcuts.updateCommand({ name: 'group-3', shortcut: 'Ctrl+Alt+K' });
+        await ext.shortcuts.updateCommand({ name: 'toggle-last-group', shortcut: '' });
+        try { return await openMenu(); } finally {
+          for (const name of ['group-3', 'toggle-last-group']) await ext.shortcuts.resetCommand(name);
+        }
+    """)
+    assert state['legend'] == ['Alt Shift 1-8: collapse or expand'], state
+
+
+@test
+def menu_counts_a_double_click_once(s):
+    # The second click would go on to the first tab of the group.
+    for click in ("await openMenu(); await popupClick('.chip', 0, 2);",
+                  "command('go-to-group'); await waitForPopup(); await popupClick('.item', 0, 2);"):
+        s.setup('A G{B C} H{D*}')
+        s.js("for (const n of ['C', 'D']) { gBrowser.selectedTab = tab(n); await sleep(50); }"
+             f"{click} await waitForPopupClosed(); await sleep(300);")
+        s.expect('A G{B C*} H{D}', click)
+
+
+@test
+def menu_opens_while_groupies_is_starting(s):
+    # The background page is there by then, but has not run its script yet.
+    s.setup('A* G{B}')
+    s.js("""
+        const { browsingContext } = [...ext.views].find(v => v.viewType === 'background').xulBrowser;
+        const inBackground = async body => {
+          const mm = browsingContext.top.embedderElement.messageManager;
+          const done = new Promise(r => mm.addMessageListener('test:ran', function l() { mm.removeMessageListener('test:ran', l); r(); }));
+          mm.loadFrameScript('data:,' + encodeURIComponent(`{ const w = content.wrappedJSObject; ${body} sendAsyncMessage('test:ran'); }`), false);
+          await done;
+        };
+        await inBackground('w.savedMenuIsNext = w.menuIsNext; w.menuIsNext = undefined;');
+        try {
+          const { list } = await openMenu();
+          if (list.length !== 13) throw new Error('the menu has ' + list.length + ' entries');
+        } finally {
+          await inBackground('w.menuIsNext = w.savedMenuIsNext; delete w.savedMenuIsNext;');
+        }
+    """)
+
+
+@test
+def menu_dims_what_cannot_be_done(s):
+    s.setup('A* B')
+    state = s.js("return await openMenu();")
+    assert state['chips'] == [], state
+    assert [e for e in state['list'] if not e.startswith('x')] == [
+        '>Create a group from the current tab, Alt+Shift+N', 'Move the current tab to a group, Alt+Shift+M',
+        'Open the settings to change shortcuts'], state
+    # The arrow keys skip the rest, and so does Enter after typing.
+    s.js("await popupKeys('ArrowDown', 'ArrowDown');"
+         "await waitForPopup(s => s.pointsAt === 'Open the settings to change shortcuts');"
+         "await popupKeys('ArrowDown'); await waitForPopup(s => s.pointsAt.startsWith('Create'));"
+         "await popupKeys('collapse'); const { list } = await waitForPopup(s => s.list?.length === 1);"
+         "if (!list[0].startsWith('xCollapse')) throw new Error(list[0]);"
+         "await popupKeys('Enter'); await sleep(200);"
+         "if (!popupOpen()) throw new Error('Enter closed the popup');")
+    s.expect('A* B')
+    # In a group with everything else there is, all but one entry makes sense.
+    s.setup('G{A* B}')
+    state = s.js("return await openMenu();")
+    assert [e[1:].split(',')[0] for e in state['list'] if e.startswith('x')] == [
+        'Go to the next group', 'Go to the previous group', 'Expand a group'], state
+
+
+@test
+def menu_moves_between_its_columns(s):
+    s.setup('G{A*} H~{B}')
+    s.js("await openMenu(); const at = text => waitForPopup(s => s.pointsAt.startsWith(text));"
+         "await popupKeys('ArrowRight'); await at('Open a new tab');"
+         "await popupKeys('ArrowDown', 'ArrowDown', 'ArrowLeft'); await at('Take');"
+         "await popupKeys('ArrowLeft'); await at('Take');"
+         "await popupKeys('ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowRight'); await at('Open the settings');"
+         # With something typed, these keys move the cursor in the input box.
+         "await popupKeys('ne', 'ArrowLeft', 'o'); await waitForPopup(s => s.input === 'noe');")
+
+
+@test
+def menu_finds_groups_by_name(s):
+    s.setup('A* Work{B} Reading~{C}')
+    state = s.js("await openMenu(); await popupKeys('READ'); return await waitForPopup(s => s.list?.length === 1);")
+    assert state['list'] == ['>Go to Reading, collapsed, 1 tab, Ctrl+Shift+2'], state
+    s.js("await popupKeys('Enter'); await until(() => tab('C').selected, 'go to Reading'); await waitForPopupClosed();")
+    s.expect('A Work{B} Reading{C*}')
+
+
+@test
+def lists_start_with_the_best_match(s):
+    # "rea" is in "Create a group" and "Bread" too, but not at the start.
+    s.setup('A* Bread{B} Plan_reading{C} Reading{D}')
+    s.js("gBrowser.tabGroups[1].label = 'Plan reading'; await sleep(200);")
+    state = s.js("await openMenu(); await popupKeys('rea'); return await waitForPopup(s => s.input === 'rea' && s.list?.length === 4);")
+    assert [e.split(',')[0] for e in state['list']] == [
+        '>Go to Plan reading', 'Go to Reading', 'Create a group from the current tab', 'Go to Bread'], state
+    s.js("await popupKeys('Escape'); await waitForPopupClosed();")
+    state = s.js("command('move-to-group'); await waitForPopup(); await popupKeys('rea');"
+                 "return await waitForPopup(s => s.input === 'rea' && s.list?.length === 4);")
+    assert [e.split(',')[0] for e in state['list']] == [
+        '>Plan reading', 'Reading', 'Bread', 'New group "rea"'], state
+
+
+@test
+def menu_keeps_its_size(s):
+    s.setup('A* G{B}')
+    first, *heights = s.js("""
+        const { height } = await openMenu();
+        const first = await popupRequest('test:first-height', 'test:first-height-is');
+        await popupKeys('group'); const some = await waitForPopup(s => s.sections.length === 0);
+        await popupKeys('qq'); const none = await waitForPopup(s => s.message);
+        await popupKeys('Backspace', 'Backspace', ...Array(5).fill('Backspace'));
+        const all = await waitForPopup(s => s.sections.length === 3);
+        return [first, height, some.height, none.height, all.height];
+    """)
+    assert {f'{h}px' for h in heights} == {first}, (first, heights)
 
 
 @test
@@ -677,7 +1078,7 @@ def menu_shortcut_opens_the_settings_with_the_keyboard(s):
 
 # ── Options page ────────────────────────────────────────────────────────────
 
-COLLAPSE_ROW = 3  # order on the page: new, move, remove, collapse, ...
+COLLAPSE_ROW = 5  # order on the page: create, new tab, rename, move, take out, collapse, ...
 
 
 @test
@@ -710,13 +1111,12 @@ def options_rejects_bad_combinations(s):
     assert row['status'] == 'Include Ctrl or Alt.', row
     row = s.js("press('K', ['Shift']); await sleep(200); return await optRow('Collapse');")
     assert row['status'] == 'Include Ctrl or Alt.', row
-    row = s.js("press('k', ['Control', 'Alt', 'Shift']); await sleep(200); return await optRow('Collapse');")
-    assert row['status'] == 'Use at most two modifier keys.', row
-    row = s.js("shortcut('Alt+Shift+N'); await sleep(200); return await optRow('Collapse');")
-    assert 'already used for' in row['status'], row
+    s.js("press('k', ['Control', 'Alt', 'Shift']);"
+         "await optWait('Collapse', r => r.status === 'Use at most two modifier keys.', 'an error');")
+    row = s.js("shortcut('Alt+Shift+N');"
+               "return await optWait('Collapse', r => r.status.includes('already used for'), 'an error');")
     assert row['recording'], 'still recording after errors'
-    row = s.js("press('Escape'); await sleep(200); return await optRow('Collapse');")
-    assert not row['recording'] and row['status'] == '', row
+    s.js("press('Escape'); await optWait('Collapse', r => !r.recording && r.status === '', 'the end');")
 
 
 @test
@@ -731,6 +1131,18 @@ def options_backspace_removes_and_reset_restores(s):
                "return await optWait('Collapse', r => r.shortcut === 'Alt+Shift+Up', 'the default');")
     assert not row['reset'], 'Reset still offered for the default'
     assert s.js("return currentShortcut('collapse-group');") == 'Alt+Shift+Up'
+
+
+@test
+def options_reset_does_not_take_a_shortcut_in_use(s):
+    s.js("await ext.shortcuts.updateCommand({ name: 'collapse-group', shortcut: 'Ctrl+Alt+K' });"
+         "await ext.shortcuts.updateCommand({ name: 'expand-group', shortcut: 'Alt+Shift+Up' });"
+         "await openOptions();")
+    row = s.js(f"await optClick('.reset', {COLLAPSE_ROW});"
+               "return await optWait('Collapse', r => r.kind === 'error', 'an error');")
+    assert row['status'] == 'Alt+Shift+Up is already used for "Expand a group".', row
+    assert row['shortcut'] == 'Ctrl+Alt+K', row
+    s.js("for (const n of ['collapse-group', 'expand-group']) await ext.shortcuts.resetCommand(n);")
 
 
 @test
@@ -791,15 +1203,16 @@ def options_lists_the_group_shortcuts_in_their_own_box(s):
     s.js("await openOptions();")
     rows = s.js("return (await optState()).rows;")
     going = [(r['label'], r['shortcut']) for r in rows if r['box'] == 'group-shortcuts']
-    assert going == [('Go to a group', 'Alt+Shift+0')] + [
+    assert going == [('Go to a group', 'Alt+Shift+0'), ('Go to the next group', 'Alt+Shift+X'),
+                     ('Go to the previous group', 'Alt+Shift+Z')] + [
         (f'Go to group {n}', f'Ctrl+Shift+{n}') for n in range(1, 9)] + [
-        ('Go to the last group', 'Ctrl+Shift+9')], going
+        ('Go to the last group', 'Alt+Shift+End')], going
     toggles = [(r['label'], r['shortcut']) for r in rows if r['box'] == 'toggle-shortcuts']
     assert toggles == [(f'Collapse or expand group {n}', f'Alt+Shift+{n}') for n in range(1, 9)] + [
         ('Collapse or expand the last group', 'Alt+Shift+9')], toggles
     assert not any(r['reset'] for r in rows), 'Reset offered for a default'
     others = [r['label'] for r in rows if r['box'] == 'shortcuts']
-    assert len(others) == 8 and others[-1] == 'Open the Groupies menu', others
+    assert len(others) == 10 and others[-1] == 'Open the Groupies menu', others
 
 
 @test
@@ -820,31 +1233,211 @@ def options_ask_name_setting(s):
     s.js("command('new-group'); await waitForPopup(); await popupKeys('Escape'); await waitForPopupClosed();")
 
 
-def main(selected=None):
+# ── Default shortcuts ───────────────────────────────────────────────────────
+
+RELOAD = """
+const { AddonManager } = ChromeUtils.importESModule('resource://gre/modules/AddonManager.sys.mjs');
+const { requestedLocales, availableLocales } = Services.locale;
+const names = Object.keys(ext.manifest.commands);
+
+// Starts the extension again, as Firefox does when it starts itself and after
+// an update. Returns the shortcuts that differ from the manifest.
+async function restart(language = 'en-US') {
+  Services.locale.availableLocales = [language, ...availableLocales];
+  Services.locale.requestedLocales = [language];
+  try {
+    await (await AddonManager.getAddonByID(ext.id)).reload();
+    await sleep(700);
+  } finally {
+    Services.locale.availableLocales = availableLocales;
+    Services.locale.requestedLocales = requestedLocales;
+  }
+  const { extension } = WebExtensionPolicy.getByID(ext.id);
+  const now = await extension.shortcuts.allCommands();
+  return Object.fromEntries(now.filter(c => c.shortcut !== manifestKey(c.name)).map(c => [c.name, c.shortcut]));
+}
+
+function manifestKey(name) {
+  return ext.manifest.commands[name].suggested_key.default;
+}
+
+async function setShortcut(name, shortcut) {
+  await WebExtensionPolicy.getByID(ext.id).extension.shortcuts.updateCommand({ name, shortcut });
+}
+
+// As if Groupies had last looked at the defaults with these in its manifest.
+async function settledBefore(language, manifest) {
+  await setOption('settled', { language, manifest, defaults: manifest });
+}
+
+async function resetShortcuts() {
+  for (const name of names) await WebExtensionPolicy.getByID(ext.id).extension.shortcuts.resetCommand(name);
+}
+"""
+
+
+@test
+def defaults_avoid_the_menu_letters_of_the_language(s):
+    # In French, Alt+Shift+N and Alt+Shift+M open menus.
+    s.setup('A*')
+    french, chosen, german, english = s.js(RELOAD + """
+        try {
+          const french = await restart('fr');
+          // Somebody who wants the old key anyway keeps it.
+          await setShortcut('new-group', 'Alt+Shift+N');
+          const chosen = await restart('fr');
+          // Another language: C, L and X open menus, but not N and M.
+          await setShortcut('new-group', 'Alt+Shift+I');
+          return [french, chosen, await restart('de'), await restart()];
+        } finally { await resetShortcuts(); }
+    """)
+    assert french == {'new-group': 'Alt+Shift+Q', 'move-to-group': 'Alt+Shift+J'}, french
+    assert chosen == {'move-to-group': 'Alt+Shift+J'}, chosen
+    # What the user has chosen stays.
+    chosen = {'new-group': 'Alt+Shift+I'}
+    assert german == {**chosen, 'new-tab': 'Alt+Shift+Q', 'rename-group': 'Alt+Shift+F',
+                      'next-group': 'Alt+Shift+J'}, german
+    assert english == chosen, english
+
+
+@test
+def defaults_work_out_in_every_language(s):
+    problems = s.js("""
+        const source = await (await win.fetch(ext.baseURI.resolve('defaults.js'))).text();
+        const sandbox = new Components.utils.Sandbox(win);
+        sandbox.commands = JSON.stringify(ext.manifest.commands);
+        Components.utils.evalInSandbox(`
+          let language;
+          const platform = Promise.resolve('linux');
+          const browser = { runtime: { getManifest: () => ({ commands: JSON.parse(commands) }) },
+                            i18n: { getUILanguage: () => language } };
+          ${source}
+          async function check() {
+            const problems = [];
+            // With C and K taken by the user, English needs spare letters as well.
+            const taken = [{ name: 'collapse-group', shortcut: 'Alt+Shift+C' },
+                           { name: 'expand-group', shortcut: 'Alt+Shift+K' }];
+            for (language of ['en-US', ...Object.keys(MENU_LETTERS)]) {
+              const letters = MENU_LETTERS[language] ?? 'FEVSBTH';
+              for (const settled of [[], taken]) {
+                const defaults = await defaultShortcuts(settled);
+                for (const { name } of settled) delete defaults[name];
+                const keys = [...Object.values(defaults), ...settled.map(c => c.shortcut)];
+                if (new Set(keys).size !== keys.length) problems.push(language + ' has a key twice');
+                for (const key of Object.values(defaults)) {
+                  if (!/^(Alt|Ctrl)[+]Shift[+]([A-Z0-9]|Up|Down|End)$/.test(key)
+                      || (/^Alt[+]Shift[+][A-Z]$/.test(key) && letters.includes(key.at(-1)))) {
+                    problems.push(language + ' ' + key);
+                  }
+                }
+              }
+            }
+            return JSON.stringify([Object.keys(MENU_LETTERS).length, problems]);
+          }`, sandbox, 'latest', 'defaults.js', 1, false);
+        return JSON.parse(await sandbox.check());
+    """)
+    assert problems[0] > 50 and problems[1] == [], problems
+
+
+@test
+def an_update_does_not_take_a_key_from_the_user(s):
+    # Commands that an update adds, with keys that are in use already.
+    s.setup('A*')
+    after, again = s.js(RELOAD + """
+        try {
+          await setShortcut('collapse-group', 'Alt+Shift+C');
+          await setShortcut('expand-group', 'Alt+Shift+1');
+          const known = names.filter(n => !/^(new-tab|toggle-.*)$/.test(n));
+          await settledBefore('en-US', Object.fromEntries(known.map(n => [n, manifestKey(n)])));
+          const after = await restart();
+          // Clearing a shortcut is a choice as well.
+          await setShortcut('new-tab', '');
+          return [after, await restart()];
+        } finally { await resetShortcuts(); }
+    """)
+    user = {'collapse-group': 'Alt+Shift+C', 'expand-group': 'Alt+Shift+1', 'toggle-group-1': ''}
+    # F, the second spare letter, opens the File menu.
+    assert after == {**user, 'new-tab': 'Alt+Shift+Q'}, after
+    assert again == {**user, 'new-tab': ''}, again
+
+
+@test
+def an_update_checks_a_default_it_changes(s):
+    # In Finnish, K, M and N open menus.
+    s.setup('A*')
+    after = s.js(RELOAD + """
+        try {
+          const keys = Object.fromEntries(names.map(n => [n, manifestKey(n)]));
+          await settledBefore('fi', { ...keys, ungroup: 'Alt+Shift+U' });
+          return await restart('fi');
+        } finally { await resetShortcuts(); }
+    """)
+    # M and N were settled before and stay. J is what K becomes on a new
+    # profile as well, with Q and F for the other two.
+    assert after == {'ungroup': 'Alt+Shift+J'}, after
+
+
+def run(tests):
+    """Runs the tests one after the other in one browser."""
+    failed = 0
     b = Browser(BINARY)
-    results = []
     try:
         b.context('chrome')
         b.install_addon(EXT)
-        time.sleep(1.5)
+        time.sleep(0.5)
         s = Session(b)
-        for fn in TESTS:
-            if selected and not any(k in fn.__name__ for k in selected):
-                continue
+        s.js('await waitForStart();')
+        for fn in tests:
+            start = time.time()
             try:
+                # Every test starts with the settings as they are at first and
+                # no popup, which would take the Esc key from the window.
+                s.js("closePopups(); if (await getOption('askName') === false) await setOption('askName', true);")
                 fn(s)
-                results.append((fn.__name__, None))
-                print(f'PASS  {fn.__name__}')
+                print(f'PASS  {fn.__name__} ({time.time() - start:.1f} s)')
             except Exception as e:
-                results.append((fn.__name__, e))
+                failed += 1
                 print(f'FAIL  {fn.__name__}\n      {str(e).strip()[:1500]}')
             sys.stdout.flush()
     finally:
         b.quit()
-    failed = [n for n, e in results if e]
-    print(f'\n{len(results) - len(failed)} passed, {len(failed)} failed')
+    return len(tests) - failed, failed
+
+
+def run_side_by_side(jobs, words):
+    """Splits the tests over several browsers that run at the same time."""
+    command = [sys.executable, os.path.abspath(__file__), *words]
+    parts = [subprocess.Popen([*command, f'--part={n}/{jobs}'], stdout=subprocess.PIPE,
+                              stderr=subprocess.STDOUT, text=True) for n in range(jobs)]
+    passed = failed = 0
+    for part in parts:
+        *lines, summary = part.communicate()[0].rstrip().split('\n')
+        counts = re.fullmatch(r'(\d+) passed, (\d+) failed', summary)
+        if counts:
+            passed += int(counts[1])
+            failed += int(counts[2])
+        else:
+            failed += 1
+            lines.append(summary)
+        print('\n'.join(lines).rstrip())
+    return passed, failed
+
+
+def main():
+    parser = argparse.ArgumentParser(description='End-to-end tests for Groupies.')
+    parser.add_argument('words', nargs='*', help='run only the tests whose names contain one of these')
+    parser.add_argument('-j', dest='jobs', type=int, default=1, metavar='N', help='split the tests over N browsers')
+    parser.add_argument('--part', default='0/1', help=argparse.SUPPRESS)
+    args = parser.parse_args()
+    if args.jobs > 1:
+        passed, failed = run_side_by_side(args.jobs, args.words)
+    else:
+        part, parts = map(int, args.part.split('/'))
+        tests = [t for t in TESTS if not args.words or any(w in t.__name__ for w in args.words)]
+        passed, failed = run(tests[part::parts])
+    print(f'\n{passed} passed, {failed} failed')
     return 1 if failed else 0
 
 
 if __name__ == '__main__':
-    sys.exit(main(sys.argv[1:]))
+    sys.exit(main())

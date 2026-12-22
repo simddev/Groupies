@@ -4,6 +4,8 @@
 const COLORS = ['blue', 'purple', 'cyan', 'orange', 'yellow', 'pink', 'green', 'grey', 'red'];
 
 const PICKERS = {
+    newTab:   { title: 'Open a new tab in a group',       empty: 'There are no groups in this window.' },
+    rename:   { title: 'Rename a group',                  empty: 'There are no groups in this window.' },
     move:     { title: 'Move to group',                   empty: '' },
     collapse: { title: 'Collapse a group',                empty: 'There are no expanded groups in this window.' },
     expand:   { title: 'Expand a group',                  empty: 'There are no collapsed groups in this window.' },
@@ -12,18 +14,42 @@ const PICKERS = {
     go:       { title: 'Go to a group',                   empty: 'There are no groups in this window.' },
 };
 
-// The shortcuts for a group by its place. The menu leaves them out; the lists
-// that do the same show each next to its group.
-const NUMBERED = /^(toggle-)?(group-[1-8]|last-group)$/;
+// The sections of the menu: each has a color of the icon, and its commands an
+// icon and a label that goes with the title of the section. The shortcuts for
+// groups by number are in the section with the groups themselves.
+const TAB_ACTIONS = {
+    'new-group':         ['new-group', 'New group'],
+    'move-to-group':     ['move',      'Move to a group'],
+    'remove-from-group': ['take-out',  'Take out of its group'],
+};
+const GROUP_ACTIONS = {
+    'new-tab':           ['new-tab',   'New tab'],
+    'rename-group':      ['rename',    'Rename or recolor'],
+    'collapse-group':    ['collapse',  'Collapse'],
+    'expand-group':      ['expand',    'Expand'],
+    'ungroup':           ['ungroup',   'Ungroup, keep tabs'],
+    'close-group':       ['close',     'Close with its tabs'],
+};
+const GO_ACTIONS = {
+    'go-to-group':       ['list',      'Choose from a list'],
+    'next-group':        ['next',      'Next group'],
+    'previous-group':    ['previous',  'Previous group'],
+};
+
+// The lists that show each group's shortcut by number, and how its name starts.
 const NUMBER_PREFIX = { go: '', collapse: 'toggle-', expand: 'toggle-' };
 
 const $ = id => document.getElementById(id);
 const input = $('input');
 
+let os = 'linux';
+let commands = new Map();  // name -> { description, shortcut }
 let ctx = null;      // what the background reported about this window
 let items = [];      // entries of the visible list
-let selected = -1;   // index into items
+let nodes = [];      // and their elements
+let selected = -1;   // index into both
 let onEnter = null;  // what Enter does when there is no list
+let onEscape = null; // what Esc does before it closes the popup
 let busy = false;
 
 // The popup is on screen a moment before the background has said what it is
@@ -32,6 +58,12 @@ let busy = false;
 // if something was typed before it.
 let loading = true;
 let enterWhileLoading = false;
+
+// Firefox opens the popup as big as its page is by then. The menu is far
+// bigger than the other views, so it takes its size before anything else. When
+// the background page is out of reach, as it is in a private window, or still
+// starting, the popup grows instead.
+if (browser.extension.getBackgroundPage()?.menuIsNext?.()) document.body.classList.add('menu');
 
 function send(message) {
     return browser.runtime.sendMessage(message);
@@ -44,12 +76,30 @@ function el(tag, className, text) {
     return node;
 }
 
+function icon(name) {
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    const use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
+    svg.setAttribute('class', 'icon');
+    svg.setAttribute('aria-hidden', 'true');
+    use.setAttribute('href', `#icon-${name}`);
+    svg.append(use);
+    return svg;
+}
+
+function keycaps(shortcut) {
+    const keys = el('span', 'keys');
+    keys.append(...shortcutKeys(shortcut, os).map(key => el('kbd', '', key)));
+    return keys;
+}
+
 // ─── Views ────────────────────────────────────────────────────────────────────
 
 async function init() {
     input.focus();
     try {
-        const win = await browser.windows.getCurrent();
+        const [win, all] = await Promise.all([browser.windows.getCurrent(), browser.commands.getAll()]);
+        os = await platform;
+        commands = new Map(all.map(command => [command.name, command]));
         ctx = await send({ type: 'popup-opened', windowId: win.id });
         await show();
     } catch (error) {
@@ -58,8 +108,8 @@ async function init() {
     loading = false;
     document.body.classList.remove('loading');
     // Only after typing: an Enter on its own would pick whatever happened to
-    // be first in a list the user has not seen yet. Never in the menu.
-    if (enterWhileLoading && input.value.trim() && ctx?.view.mode !== 'menu') enter();
+    // be first in a list the user has not seen yet.
+    if (enterWhileLoading && input.value.trim()) enter();
 }
 
 async function load(view) {
@@ -83,25 +133,31 @@ async function takeNewView(windowId) {
 }
 
 function show() {
-    const { mode } = ctx.view;
+    const { mode, groupId } = ctx.view;
     if (mode === 'menu') return showMenu();
-    if (mode === 'name') return showName(ctx.view.groupId);
+    if (groupId !== undefined) return showName(groupId, mode === 'rename');
     return showPicker(mode);
 }
 
 // Clears the view, except for the input box: each view decides about that
 // itself, because hiding it would drop whatever is being typed into it.
-function reset(title) {
+function reset(layout, title) {
+    document.body.className = layout;
+    document.body.style.removeProperty('--list-height');
     $('title').textContent = title;
-    for (const id of ['list', 'swatches', 'message']) {
+    for (const id of ['groups', 'list', 'swatches', 'message']) {
         $(id).hidden = true;
     }
     $('list').replaceChildren();
-    $('hint').textContent = '';
+    $('hint').replaceChildren();
+    $('input-row').className = '';
+    for (const name of ['role', 'aria-expanded', 'aria-activedescendant']) input.removeAttribute(name);
     input.oninput = null;
     items = [];
+    nodes = [];
     selected = -1;
     onEnter = null;
+    onEscape = null;
 }
 
 function showInput(placeholder, onInput) {
@@ -111,21 +167,95 @@ function showInput(placeholder, onInput) {
     input.focus();
 }
 
-async function showMenu() {
-    const [commands, os] = await Promise.all([browser.commands.getAll(), platform]);
-    reset('Groupies');
-    $('input-row').hidden = true;
-    input.value = '';
-    items = commands
-        .filter(c => !c.name.startsWith('_') && !NUMBERED.test(c.name))
-        .map(c => ({
-            label: c.description,
-            shortcut: formatShortcut(c.shortcut, os),
-            choose: () => chooseCommand(c.name),
-        }));
-    items.push({ separator: true }, { label: 'Settings', choose: openSettings });
-    renderList();
-    $('hint').textContent = 'Arrows to choose, Enter to run';
+// What the keys do here: showHint(['Enter', 'run'], ['Esc', 'close']).
+function showHint(...hints) {
+    $('hint').replaceChildren(...hints.map(([key, text]) => explained(el('kbd', '', key), text)));
+}
+
+function explained(keys, text) {
+    const node = el('span', 'explained');
+    node.append(keys, text);
+    return node;
+}
+
+// ─── Menu ─────────────────────────────────────────────────────────────────────
+
+function showMenu() {
+    reset('menu', 'Groupies');
+    showGroups();
+    showInput('Find an action or a group', fillMenu);
+    showHint(['↑ ↓ ← →', 'move'], ['Enter', 'run'], ['Esc', 'close']);
+    // The popup keeps its height while the list shrinks to what was typed.
+    renderList(menuColumns());
+    document.body.style.setProperty('--list-height', `${$('list').offsetHeight}px`);
+    if (input.value) fillMenu();
+}
+
+function fillMenu() {
+    if (!input.value.trim()) {
+        renderList(menuColumns());
+        return;
+    }
+    const actions = [
+        ...menuItems(TAB_ACTIONS, 'orange'),
+        ...menuItems(GROUP_ACTIONS, 'violet'),
+        ...menuItems(GO_ACTIONS, 'cyan'),
+    ];
+    const groups = ctx.groups.map(group => {
+        const item = groupItem('go', group);
+        return { ...item, unnamed: false, label: `Go to ${group.title || 'the unnamed group'}` };
+    });
+    // Without the title of a section, a short label can be ambiguous.
+    const entries = [...actions, ...groups, settingsItem()]
+        .map(item => ({ ...item, label: item.description ?? item.label, short: item.label }));
+    renderList([[{ items: matching(entries, input.value) }]], 'No action or group matches.');
+}
+
+function menuColumns() {
+    const { groups, groupId, selectedCount } = ctx;
+    const current = groups.find(g => g.id === groupId);
+    return [[
+        { title: [selectedCount > 1 ? `${selectedCount} selected tabs` : 'This tab'], items: menuItems(TAB_ACTIONS, 'orange') },
+        { title: ['Go to'], items: menuItems(GO_ACTIONS, 'cyan') },
+    ], [
+        { title: current ? ['This group', groupChip(current)] : ['Group'], items: menuItems(GROUP_ACTIONS, 'violet') },
+        { items: [settingsItem()] },
+    ]];
+}
+
+function menuItems(actions, tone) {
+    return Object.entries(actions).map(([name, [iconName, label]]) => ({
+        icon: iconName,
+        tone,
+        label,
+        description: commands.get(name).description,
+        shortcut: commands.get(name).shortcut,
+        choose: isPossible(name) ? () => chooseCommand(name) : null,
+    }));
+}
+
+function settingsItem() {
+    return {
+        icon: 'settings',
+        label: 'Settings',
+        description: 'Open the settings to change shortcuts',
+        choose: openSettings,
+    };
+}
+
+// Whether there is a tab or a group that the command could do something with.
+function isPossible(name) {
+    const { groups, groupId, selectedCount, groupedCount } = ctx;
+    switch (name) {
+        case 'new-group':
+        case 'move-to-group':     return selectedCount > 0;  // none in Firefox View
+        case 'remove-from-group': return groupedCount > 0;
+        case 'collapse-group':    return groups.some(g => !g.collapsed);
+        case 'expand-group':      return groups.some(g => g.collapsed);
+        case 'next-group':
+        case 'previous-group':    return groups.some(g => g.id !== groupId);
+        default:                  return groups.length > 0;
+    }
 }
 
 async function openSettings() {
@@ -139,28 +269,78 @@ async function chooseCommand(command) {
         window.close();
         return;
     }
+    input.value = '';
     await load(result.view);
 }
 
-async function showPicker(mode) {
-    const numbers = mode in NUMBER_PREFIX ? await groupNumbers(NUMBER_PREFIX[mode]) : null;
+// The groups of the window with their numbers, and the shortcuts for those.
+function showGroups() {
+    const { groups } = ctx;
+    const title = el('h2');
+    title.append(el('span', '', groups.length ? 'Groups in this window' : 'There are no groups in this window yet.'));
+    title.firstChild.id = 'groups-title';
+
+    for (const [prefix, text] of [['toggle-', 'collapse or expand'], ['', 'go to']]) {
+        const range = numberRange(prefix);
+        if (range && groups.length) title.append(explained(keycaps(range), text));
+    }
+
+    const chips = el('div');
+    chips.id = 'chips';
+    chips.hidden = !groups.length;
+    chips.append(...groups.map(group => {
+        const chip = groupChip(group, 'button');
+        chip.type = 'button';
+        chip.tabIndex = -1;  // Enter runs what is selected in the list
+        chip.title = [`Go to ${groupLabel(group)}`, tabCount(group), group.collapsed && 'collapsed'].filter(Boolean).join(', ');
+        chip.addEventListener('mousedown', e => e.preventDefault());  // the input box keeps the focus
+        chip.addEventListener('click', () => run(() => act({ action: 'go', groupId: group.id })));
+        return chip;
+    }));
+
+    $('groups').replaceChildren(title, chips);
+    $('groups').hidden = false;
+}
+
+// A group as in the tab strip, with its number.
+function groupChip(group, tag = 'span') {
+    const chip = el(tag, `chip color-${group.color}`);
+    chip.classList.toggle('collapsed', group.collapsed);
+    const number = groupNumber(group);
+    if (number) chip.append(el('b', '', number));
+    if (group.title) chip.append(el('span', '', group.title));
+    return chip;
+}
+
+// "Alt+Shift+1" to "Alt+Shift+9" as "Alt+Shift+1-9". Empty when the user has
+// changed some, as they do not go together any more then.
+function numberRange(prefix) {
+    const keys = name => commands.get(prefix + name).shortcut;
+    const start = keys('group-1').slice(0, -1);
+    if (![1, 2, 3, 4, 5, 6, 7, 8].every(n => keys(`group-${n}`) === start + n)) return '';
+    return `${start}1-${keys('last-group') === `${start}9` ? 9 : 8}`;
+}
+
+// ─── Lists of groups ──────────────────────────────────────────────────────────
+
+function showPicker(mode) {
     const picker = PICKERS[mode];
     const count = ctx.selectedCount;
-    reset(mode === 'move' && count > 1 ? `Move ${count} tabs to group` : picker.title);
+    reset('picker', mode === 'move' && count > 1 ? `Move ${count} tabs to group` : picker.title);
 
     const groups = candidates(mode);
     if (!groups.length && mode !== 'move') {
         $('input-row').hidden = true;
         input.value = '';
         showMessage(picker.empty);
-        $('hint').textContent = 'Esc to close';
+        showHint(['Esc', 'close']);
         return;
     }
 
-    showInput(mode === 'move' ? 'Filter, or name a new group' : 'Filter groups',
-        () => fillPicker(mode, groups, input.value, numbers));
-    fillPicker(mode, groups, input.value, numbers);
-    $('hint').textContent = 'Type to filter, Enter to choose';
+    const fill = () => fillPicker(mode, groups, input.value);
+    showInput(mode === 'move' ? 'Filter, or name a new group' : 'Filter groups', fill);
+    fill();
+    showHint(['↑ ↓', 'move'], ['Enter', 'choose'], ['Esc', 'close']);
 }
 
 function candidates(mode) {
@@ -173,45 +353,53 @@ function candidates(mode) {
     }
 }
 
-// Group id -> its shortcut among those with the prefix: groups 1 to 8 by their number,
-// the last one by its own when it has no number.
-async function groupNumbers(prefix) {
-    const [commands, os] = await Promise.all([browser.commands.getAll(), platform]);
-    const keys = name => formatShortcut(commands.find(c => c.name === prefix + name)?.shortcut, os);
-    const last = ctx.groups.length - 1;
-    return new Map(ctx.groups.map((g, i) => [g.id,
-        (i < 8 && keys(`group-${i + 1}`)) || (i === last && keys('last-group')) || '']));
-}
-
-function fillPicker(mode, groups, text, numbers) {
+function fillPicker(mode, groups, text) {
     const name = text.trim();
-    const query = name.toLowerCase();
-    items = groups
-        .filter(g => groupLabel(g).toLowerCase().includes(query))
-        .map(g => ({ ...groupItem(mode, g), shortcut: numbers?.get(g.id) }));
-
+    const list = matching(groups.map(g => groupItem(mode, g)), text);
+    const more = [];
     if (mode === 'move') {
-        if (items.length) items.push({ separator: true });
-        items.push({
-            glyph: '+',
+        more.push({
+            icon: 'new-group',
+            tone: 'orange',
             label: name ? `New group "${name}"` : 'New group',
             choose: () => newGroup(name),
         });
         if (ctx.groupedCount > 0) {
-            items.push({
-                glyph: '−',
+            more.push({
+                icon: 'take-out',
+                tone: 'orange',
                 label: ctx.selectedCount > 1 ? 'Take the tabs out of their groups' : 'Take the tab out of its group',
                 choose: () => act({ action: 'remove', windowId: ctx.windowId }),
             });
         }
-    } else if (!items.length) {
-        items.push({ note: 'No group matches' });
+    } else if ((mode === 'collapse' || mode === 'expand') && groups.length > 1) {
+        more.push(...matching([{
+            icon: 'all',
+            tone: 'violet',
+            label: 'All groups',
+            meta: `${groups.length} groups`,
+            choose: () => act({ action: 'all', windowId: ctx.windowId, collapsed: mode === 'collapse' }),
+        }], text));
     }
-    renderList();
+    renderList([[{ items: list }, { items: more }]], 'No group matches.');
+    // Enter straight away goes back to the group used before this one.
+    if (mode === 'go' && !name) select(items.indexOf(usedLast(list)));
 }
 
-function groupLabel(group) {
-    return group.title || 'Unnamed group';
+// Of the groups other than the current tab's, the one used last. Of groups not
+// used yet, the first.
+function usedLast(list) {
+    const others = list.filter(item => item.group.id !== ctx.groupId);
+    return others.reduce((last, item) => (item.group.usedAt > last.group.usedAt ? item : last), others[0] ?? list[0]);
+}
+
+// The entries with the text in them, first those where a word starts with it.
+function matching(entries, text) {
+    const query = text.trim().toLowerCase();
+    const has = part => ({ label, short = '' }) => ` ${label}\n ${short}`.toLowerCase().includes(part);
+    const found = entries.filter(has(query));
+    const better = found.filter(has(` ${query}`));
+    return [...better, ...found.filter(entry => !better.includes(entry))];
 }
 
 function groupItem(mode, group) {
@@ -219,13 +407,40 @@ function groupItem(mode, group) {
         ? { action: 'move', windowId: ctx.windowId, groupId: group.id }
         : { action: mode, groupId: group.id };
     return {
-        color: group.color,
-        collapsed: group.collapsed,
+        group,
         label: groupLabel(group),
         unnamed: !group.title,
-        meta: group.tabCount === 1 ? '1 tab' : `${group.tabCount} tabs`,
-        choose: () => act(step),
+        meta: tabCount(group),
+        shortcut: mode in NUMBER_PREFIX ? groupShortcut(group, NUMBER_PREFIX[mode]) : '',
+        choose: () => (mode === 'rename' ? rename(group.id) : act(step)),
     };
+}
+
+function groupLabel(group) {
+    return group.title || 'Unnamed group';
+}
+
+function tabCount(group) {
+    return group.tabCount === 1 ? '1 tab' : `${group.tabCount} tabs`;
+}
+
+// The number to press for a group: its place up to 8, and 9 for the last one.
+function groupNumber(group) {
+    const place = ctx.groups.findIndex(g => g.id === group.id) + 1;
+    if (place <= 8) return place;
+    return place === ctx.groups.length ? 9 : null;
+}
+
+function groupShortcut(group, prefix) {
+    const number = groupNumber(group);
+    const own = number && number <= 8 ? commands.get(`${prefix}group-${number}`).shortcut : '';
+    const isLast = ctx.groups.at(-1).id === group.id;
+    return own || (isLast ? commands.get(`${prefix}last-group`).shortcut : '');
+}
+
+async function rename(groupId) {
+    input.value = '';
+    await load({ mode: 'rename', groupId });
 }
 
 async function act(step) {
@@ -246,19 +461,26 @@ async function newGroup(title) {
     await load({ mode: 'name', groupId });
 }
 
-async function showName(groupId) {
-    const group = await browser.tabGroups.get(groupId);
-    reset('Name the new group');
+// ─── Name and color ───────────────────────────────────────────────────────────
+
+async function showName(groupId, renaming) {
+    const { title, color } = await browser.tabGroups.get(groupId);
+    reset('form', renaming ? 'Rename the group' : 'Name the new group');
     const update = props => browser.tabGroups.update(groupId, props).catch(showError);
 
-    // Anything typed while the popup was loading is the start of the name.
-    if (input.value) update({ title: input.value });
-    else input.value = group.title;
-
     showInput('Group name', () => update({ title: input.value }));
-    renderSwatches(group.color, color => update({ color }));
+    // Anything typed while the popup was loading is the start of the name.
+    if (input.value) {
+        update({ title: input.value });
+    } else {
+        input.value = title;
+        input.select();
+    }
+
+    renderSwatches(color, picked => update({ color: picked }));
     onEnter = () => window.close();
-    $('hint').textContent = 'Tab for colors, Enter when done';
+    if (renaming) onEscape = () => update({ title, color });
+    showHint(['Tab', 'colors'], ['Enter', 'done'], ['Esc', renaming ? 'undo' : 'close']);
 }
 
 function renderSwatches(current, onPick) {
@@ -278,6 +500,7 @@ function renderSwatches(current, onPick) {
 
     function mark(color) {
         current = color;
+        $('input-row').className = `color-${color}`;
         for (const button of buttons) {
             const on = button.dataset.color === color;
             button.setAttribute('aria-checked', String(on));
@@ -301,6 +524,8 @@ function renderSwatches(current, onPick) {
     };
 }
 
+// ─── Messages ─────────────────────────────────────────────────────────────────
+
 function showMessage(text, isError = false) {
     const box = $('message');
     box.textContent = text;
@@ -315,35 +540,80 @@ function showError(error) {
 
 // ─── List ─────────────────────────────────────────────────────────────────────
 
-function renderList() {
+// A list has columns, a column has sections, and a section has entries and
+// maybe a title.
+function renderList(columns, nothing) {
     const list = $('list');
-    list.replaceChildren(...items.map((item, index) => {
-        if (item.separator) return el('li', 'separator');
-        if (item.note) return el('li', 'item note', item.note);
-        return buildItem(item, index);
+    items = [];
+    nodes = [];
+    list.replaceChildren(...columns.map(sections => {
+        const column = el('div', 'column');
+        column.append(...sections.filter(s => s.items.length).map(buildSection));
+        return column;
     }));
-    list.hidden = false;
+    list.hidden = !items.length;
+    if (items.length) $('message').hidden = true;
+    else showMessage(nothing);
+
+    // The input box keeps the focus. For screen readers it is a combo box, and
+    // points out the selected entry of the list.
+    input.setAttribute('role', 'combobox');
+    input.setAttribute('aria-expanded', String(!list.hidden));
+    input.removeAttribute('aria-activedescendant');
     selected = -1;
     select(items.findIndex(isChoosable));
 }
 
-function buildItem(item, index) {
-    const li = el('li', 'item');
-    li.setAttribute('role', 'option');
-    if (item.color) {
-        li.classList.add(`color-${item.color}`);
-        li.classList.toggle('collapsed', !!item.collapsed);
-        li.append(el('span', 'dot'));
-        if (item.collapsed) li.title = 'Collapsed';
-    } else if (item.glyph) {
-        li.append(el('span', 'glyph', item.glyph));
+function buildSection({ title, items: entries }) {
+    const section = el('div', 'card');
+    section.setAttribute('role', 'group');
+    if (title) {
+        const heading = el('h2');
+        heading.id = `section-${items.length}`;
+        heading.append(...title);
+        section.append(heading);
+        section.setAttribute('aria-labelledby', heading.id);
     }
-    li.append(el('span', item.unnamed ? 'label unnamed' : 'label', item.label));
-    if (item.meta) li.append(el('span', 'meta', item.meta));
-    if (item.shortcut) li.append(el('kbd', '', item.shortcut));
-    li.addEventListener('click', () => choose(index));
-    li.addEventListener('mousemove', () => select(index));
-    return li;
+    section.append(...entries.map(buildItem));
+    return section;
+}
+
+function buildItem(item) {
+    const index = items.push(item) - 1;
+    const { group } = item;
+    const node = el('div', 'item');
+    nodes.push(node);
+    node.id = `item-${index}`;
+    node.setAttribute('role', 'option');
+    node.setAttribute('aria-label', [
+        item.description ?? item.label,
+        group?.collapsed && 'collapsed',
+        item.meta,
+        formatShortcut(item.shortcut, os),
+    ].filter(Boolean).join(', '));
+    if (group) {
+        const badge = el('span', 'badge', groupNumber(group));
+        node.classList.add(`color-${group.color}`);
+        node.classList.toggle('collapsed', group.collapsed);
+        node.append(badge);
+        if (group.collapsed) node.title = 'Collapsed';
+    } else {
+        const tile = el('span', 'tile');
+        if (item.tone) tile.classList.add(`tone-${item.tone}`);
+        tile.append(icon(item.icon));
+        node.append(tile);
+    }
+    node.append(el('span', item.unnamed ? 'label unnamed' : 'label', item.label));
+    if (item.meta) node.append(el('span', 'meta', item.meta));
+    if (item.shortcut) node.append(keycaps(item.shortcut));
+    if (isChoosable(item)) {
+        node.addEventListener('click', () => choose(index));
+        node.addEventListener('mousemove', () => select(index));
+    } else {
+        node.classList.add('off');
+        node.setAttribute('aria-disabled', 'true');
+    }
+    return node;
 }
 
 function isChoosable(item) {
@@ -352,13 +622,15 @@ function isChoosable(item) {
 
 function select(index) {
     if (index === selected) return;
-    const nodes = $('list').children;
     nodes[selected]?.classList.remove('selected');
+    nodes[selected]?.removeAttribute('aria-selected');
     selected = index;
     const node = nodes[selected];
     if (node) {
         node.classList.add('selected');
+        node.setAttribute('aria-selected', 'true');
         node.scrollIntoView({ block: 'nearest' });
+        input.setAttribute('aria-activedescendant', node.id);
     }
 }
 
@@ -371,12 +643,27 @@ function moveSelection(step) {
     select(index);
 }
 
-async function choose(index) {
-    const item = items[index];
-    if (!item?.choose || busy) return;
+// To the entry that is level with the selected one in the column next to it.
+function moveAcross(step) {
+    const columns = [...$('list').children];
+    const next = columns[columns.findIndex(c => c.contains(nodes[selected])) + step];
+    if (!next || selected < 0) return;
+    const top = node => node.getBoundingClientRect().top;
+    const distance = index => Math.abs(top(nodes[index]) - top(nodes[selected]));
+    const there = [...items.keys()].filter(i => isChoosable(items[i]) && next.contains(nodes[i]));
+    if (there.length) select(there.reduce((a, b) => (distance(b) < distance(a) ? b : a)));
+}
+
+function choose(index) {
+    if (items[index]?.choose) run(items[index].choose);
+}
+
+// One thing at a time, so that a double click does not count twice.
+async function run(action) {
+    if (busy) return;
     busy = true;
     try {
-        await item.choose();
+        await action();
     } catch (error) {
         showError(error);
     } finally {
@@ -397,10 +684,25 @@ function enter() {
     else onEnter?.();
 }
 
+async function escape() {
+    await onEscape?.();
+    window.close();
+}
+
+// Whatever is typed belongs in the input box, also when nothing has the focus.
+// A click next to the box takes it away. So can Firefox: as the panel opens, it
+// moves the page into another <browser>, and a box caught mid-move loses it.
+function keepInputFocused() {
+    if (document.activeElement === document.body && !$('input-row').hidden) input.focus();
+}
+
+window.addEventListener('focus', keepInputFocused);
+
 document.addEventListener('keydown', e => {
+    keepInputFocused();
     if (e.key === 'Escape') {
         e.preventDefault();
-        window.close();
+        escape();
         return;
     }
     if (e.key === 'Enter') {
@@ -410,20 +712,18 @@ document.addEventListener('keydown', e => {
         return;
     }
     if ($('list').hidden || withModifier(e)) return;
+    const across = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
     if (e.key === 'ArrowDown') {
         e.preventDefault();
         moveSelection(1);
     } else if (e.key === 'ArrowUp') {
         e.preventDefault();
         moveSelection(-1);
+    } else if (across && !input.value) {
+        // With something typed, these move the cursor in it.
+        e.preventDefault();
+        moveAcross(across);
     }
-});
-
-// As the panel opens, Firefox can move the page into another <browser>, and
-// the input box loses the focus if it happens to be mid-move. It only shows
-// once the popup window itself gets the focus, with nothing focused in it.
-window.addEventListener('focus', () => {
-    if (document.activeElement === document.body && !$('input-row').hidden) input.focus();
 });
 
 const ready = init();

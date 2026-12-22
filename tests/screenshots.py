@@ -3,7 +3,7 @@
     python3 tests/screenshots.py
 
 Opens the popup in its main views and the top of the settings page in a
-headless browser with the dark theme, then lays three popups side by side in
+headless browser with the dark theme, then puts three popups together in
 docs/popups.png. Needs Pillow for that last step.
 """
 
@@ -93,8 +93,7 @@ def take():
         save('popup_go.png', snap('return snapshotPopup();'))
         s.js("await popupKeys('Escape'); await waitForPopupClosed();")
 
-        s.js("const { ExtensionParent } = ChromeUtils.importESModule('resource://gre/modules/ExtensionParent.sys.mjs');"
-             "ExtensionParent.apiManager.global.browserActionFor(ext).triggerAction(win); await waitForPopup();")
+        s.js("await openMenu();")
         shots['menu'] = save('popup_menu.png', snap('return snapshotPopup();'))
         s.js("await popupKeys('Escape'); await waitForPopupClosed();")
 
@@ -111,23 +110,26 @@ def rounded(image, radius):
     return image, mask
 
 
-def compose(paths, out):
-    """The popups side by side on a dark ground, centered on one line."""
-    cards = [Image.open(p).convert('RGB') for p in paths]
+def compose(columns, out):
+    """The popups in columns on a dark ground, each column centered."""
+    columns = [[Image.open(p).convert('RGB') for p in paths] for paths in columns]
     gap, radius = 18 * SCALE, 8 * SCALE
-    width = gap + sum(c.width + gap for c in cards)
-    height = max(c.height for c in cards) + 2 * gap
+    tall = lambda cards: sum(c.height for c in cards) + (len(cards) - 1) * gap
+    width = gap + sum(cards[0].width + gap for cards in columns)
+    height = max(map(tall, columns)) + 2 * gap
     sheet = Image.new('RGB', (width, height), (11, 11, 15))
     draw = ImageDraw.Draw(sheet)
     x = gap
-    for card in cards:
-        y = (height - card.height) // 2
-        # A faint edge so the cards read against the ground.
-        draw.rounded_rectangle((x - SCALE, y - SCALE, x + card.width - 1 + SCALE, y + card.height - 1 + SCALE),
-                               radius + SCALE, fill=(52, 52, 60))
-        image, mask = rounded(card, radius)
-        sheet.paste(image, (x, y), mask)
-        x += card.width + gap
+    for cards in columns:
+        y = (height - tall(cards)) // 2
+        for card in cards:
+            # A faint edge so the cards read against the ground.
+            draw.rounded_rectangle((x - SCALE, y - SCALE, x + card.width - 1 + SCALE, y + card.height - 1 + SCALE),
+                                   radius + SCALE, fill=(52, 52, 60))
+            image, mask = rounded(card, radius)
+            sheet.paste(image, (x, y), mask)
+            y += card.height + gap
+        x += cards[0].width + gap
     sheet.save(out, optimize=True)
     print(out)
 
@@ -135,4 +137,4 @@ def compose(paths, out):
 if __name__ == '__main__':
     os.makedirs(DOCS, exist_ok=True)
     shots = take()
-    compose([shots['move'], shots['name'], shots['menu']], os.path.join(DOCS, 'popups.png'))
+    compose([[shots['menu']], [shots['move'], shots['name']]], os.path.join(DOCS, 'popups.png'))

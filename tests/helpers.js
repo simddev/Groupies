@@ -47,37 +47,65 @@ function popupOpen() {
   return [...ext.views].some(v => v.viewType === 'popup');
 }
 
-// Headless mode never positions panels, so Firefox never runs the step where
-// a new popup takes the keyboard focus, and key events sent to the browser
-// window do not reach it. The popup is driven from inside its own process
-// instead: a frame script types with a TextInputProcessor there, which gives
-// the page the same trusted key events a real keyboard would.
+// In headless mode, key events sent to the browser window do not reach a popup,
+// not even once Firefox has given it the focus. So the popup is driven from
+// inside its own process: a frame script types with a TextInputProcessor there,
+// which gives the page the same trusted key events a real keyboard would.
 const POPUP_FRAME_SCRIPT = `
 const tip = Components.classes['@mozilla.org/text-input-processor;1']
   .createInstance(Components.interfaces.nsITextInputProcessor);
 addMessageListener('test:dump', () => {
   const d = content.document;
   const text = id => { const n = d.getElementById(id); return n && !n.hidden ? n.textContent : null; };
+  const all = (from, selector, map) => [...from.querySelectorAll(selector)].map(map);
+  const visible = id => !d.getElementById(id).hidden;
+  // Each entry as a screen reader says it, with > for the selected one and x
+  // for one that cannot be chosen.
+  const entry = n => (n.classList.contains('selected') ? '>' : n.ariaDisabled === 'true' ? 'x' : '') + n.ariaLabel;
   sendAsyncMessage('test:dumped', {
     title: text('title'),
-    list: d.getElementById('list').hidden ? null : [...d.querySelectorAll('#list > li')]
-      .map(li => (li.classList.contains('selected') ? '>' : '') + li.textContent),
+    list: visible('list') ? all(d, '.item', entry) : null,
+    // What an entry shows: number or icon, label, keys.
+    shown: all(d, '.item', n => [
+      n.querySelector('.badge')?.textContent ?? n.querySelector('use').getAttribute('href').replace('#icon-', ''),
+      n.querySelector('.label').textContent,
+      all(n, 'kbd', k => k.textContent).join(' '),
+    ]),
+    sections: all(d, '#list h2', n => n.textContent),
+    chips: visible('groups') ? all(d, '#chips > .chip', n => n.textContent + (n.classList.contains('collapsed') ? '~' : '')) : null,
+    legend: all(d, '#groups .explained', n => all(n, 'kbd', k => k.textContent).join(' ') + ': ' + n.lastChild.textContent),
     message: text('message'),
     hint: text('hint'),
-    nameForm: !d.getElementById('swatches').hidden,
-    input: d.getElementById('input-row').hidden ? null : d.getElementById('input').value,
+    nameForm: visible('swatches'),
+    input: visible('input-row') ? d.getElementById('input').value : null,
+    // The entry a screen reader is told about.
+    pointsAt: d.getElementById(d.getElementById('input').getAttribute('aria-activedescendant'))?.ariaLabel ?? null,
     active: d.activeElement && (d.activeElement.id || d.activeElement.className || d.activeElement.localName),
-    focused: d.hasFocus(),
+    loaded: d.readyState !== 'loading',
+    height: d.body.offsetHeight,
   });
 });
-// The input box loses the focus, then the window is told it has the focus.
-addMessageListener('test:refocus', () => {
+addMessageListener('test:click', ({ data: { selector, index, times } }) => {
+  const el = content.document.querySelectorAll(selector)[index];
+  for (let i = 0; el && i < times; i++) el.click();
+  sendAsyncMessage('test:clicked', !!el);
+});
+// The height the popup takes before it knows what is in the menu.
+addMessageListener('test:first-height', () => {
+  const { classList } = content.document.body;
+  classList.add('loading');
+  sendAsyncMessage('test:first-height-is', content.getComputedStyle(content.document.body).minHeight);
+  classList.remove('loading');
+});
+// The input box loses the focus. With tell set, the window then hears that it
+// has the focus.
+addMessageListener('test:blur', ({ data: tell }) => {
   const d = content.document;
   const name = () => d.activeElement && (d.activeElement.id || d.activeElement.localName);
   d.activeElement?.blur();
   const left = name();
-  content.dispatchEvent(new content.FocusEvent('focus'));
-  sendAsyncMessage('test:refocused', { left, after: name() });
+  if (tell) content.dispatchEvent(new content.FocusEvent('focus'));
+  sendAsyncMessage('test:blurred', { left, after: name() });
 });
 addMessageListener('test:keys', ({ data }) => {
   tip.beginInputTransactionForTests(content);
@@ -126,8 +154,7 @@ async function scriptPopup() {
   popupBrowser().messageManager.loadFrameScript('data:,' + encodeURIComponent(POPUP_FRAME_SCRIPT), false);
 }
 
-// Waits for the popup to open and render, and gives it the focus the way
-// Firefox does once a popup panel is positioned.
+// Waits for the popup to open, render and have the focus.
 async function waitForPopup(ready = s => s.list || s.message || s.nameForm) {
   await until(popupOpen, 'the popup to open');
   await until(popupBrowser, 'the popup browser');
@@ -140,9 +167,16 @@ async function waitForPopup(ready = s => s.list || s.message || s.nameForm) {
     await sleep(25);
   }
   if (!state || !ready(state)) throw new Error('popup did not render: ' + JSON.stringify(state));
-  popupBrowser().messageManager.sendAsyncMessage('Extension:GrabFocus', {});
-  await sleep(150);
+  await until(popupHasFocus, 'the popup to get the focus');
+  await sleep(50);
   return state;
+}
+
+// Firefox gives a popup the focus once it is on screen. From then on, keys
+// that are pressed go there.
+function popupHasFocus() {
+  const context = popupBrowser()?.browsingContext;
+  return !!context && Services.focus.focusedContentBrowsingContext === context;
 }
 
 // Keys typed inside the popup: popupKeys('Work', 'Enter'). A key that closes
@@ -159,20 +193,39 @@ async function popupKeys(...keys) {
   ]);
 }
 
-// Opens the popup's input to keys the way Firefox does, without waiting for
-// it to render: the state a fast typist meets.
-async function focusPopupEarly() {
+// A click in the popup, which may close it before it can answer.
+async function popupClick(selector, index = 0, times = 1) {
+  const found = await popupRequest('test:click', 'test:clicked', { selector, index, times }, 500);
+  if (found === false) throw new Error('nothing matches ' + selector + ' #' + index);
+}
+
+// Waits for the first moment keys arrive in the popup: what a fast typist meets.
+async function popupFocused() {
+  await until(popupHasFocus, 'the popup to get the focus');
+  await scriptPopup();
+}
+
+// Waits until the page of the popup has loaded, as a rule before it has the
+// focus and before it knows what to show.
+async function popupLoaded() {
   await until(popupOpen, 'popup');
   await until(popupBrowser, 'popup browser');
   popupBrowser().messageManager.loadFrameScript('data:,' + encodeURIComponent(POPUP_FRAME_SCRIPT), false);
-  popupBrowser().messageManager.sendAsyncMessage('Extension:GrabFocus', {});
+  let state;
   const start = Date.now();
-  while (Date.now() - start < 3000) {
-    const state = await popupRequest('test:dump', 'test:dumped', null, 500);
-    if (state && state.focused) return state;
-    await sleep(10);
+  while (!state?.loaded) {
+    if (Date.now() - start > 3000) throw new Error('the popup never loaded');
+    await sleep(2);
+    state = await popupRequest('test:dump', 'test:dumped', null, 500);
   }
-  throw new Error('popup never got the focus');
+  return state;
+}
+
+// The menu, from a click on the toolbar button.
+async function openMenu() {
+  const { ExtensionParent } = ChromeUtils.importESModule('resource://gre/modules/ExtensionParent.sys.mjs');
+  ExtensionParent.apiManager.global.browserActionFor(ext).triggerAction(win);
+  return waitForPopup(s => s.title === 'Groupies');
 }
 
 async function waitForPopupClosed() {
@@ -221,6 +274,70 @@ function command(name) {
   ext.shortcuts.onCommand(name);
 }
 
+// Firefox View, a hidden tab that can be the current one.
+async function openFirefoxView(w = win) {
+  w.FirefoxViewHandler.openTab();
+  const t = w.FirefoxViewHandler.tab;
+  t.setAttribute('test-name', 'View');
+  await until(() => t.selected && t.hidden, 'Firefox View');
+  await sleep(300);
+  return t;
+}
+
+// Opens a second window and makes it the current one while fn runs.
+async function inNewWindow(options, fn) {
+  const w = win.OpenBrowserWindow(options);
+  await until(() => w.gBrowserInit?.delayedStartupFinished, 'the new window');
+  Services.focus.activeWindow = w;
+  await sleep(300);
+  try {
+    return await fn(w);
+  } finally {
+    if (!w.closed) w.close();
+    Services.focus.activeWindow = win;
+    await sleep(300);
+  }
+}
+
+// A page that asks before it closes.
+const ASKS = 'data:text/html,<script>onbeforeunload = e => e.preventDefault()</script>';
+
+// Runs fn and answers every such question with 'leave' or 'stay'. Returns how
+// many there were.
+async function answerPages(w, answer, fn) {
+  const pref = 'dom.require_user_interaction_for_beforeunload';
+  Services.prefs.setBoolPref(pref, false);
+  let asked = 0;
+  const timer = w.setInterval(() => {
+    for (const t of w.gBrowser.tabs) {
+      const box = w.gBrowser.getTabDialogBox(t.linkedBrowser);
+      for (const d of [...box.getTabDialogManager().dialogs, ...box.getContentDialogManager().dialogs]) {
+        const button = d._frame?.contentDocument?.getElementById('commonDialog')
+          ?.getButton(answer === 'leave' ? 'accept' : 'cancel');
+        if (button && !d.answered) {
+          d.answered = true;
+          asked++;
+          button.click();
+        }
+      }
+    }
+  }, 50);
+  try {
+    await fn();
+    await until(() => asked, 'the question whether to leave the page');
+    await sleep(600);
+  } finally {
+    w.clearInterval(timer);
+    Services.prefs.clearUserPref(pref);
+  }
+  return asked;
+}
+
+// Closes tabs without asking, so that no question is left open at the end.
+function dropTabs(w, tabs) {
+  for (const t of tabs) if (t.parentNode && !t.closing) w.gBrowser.removeTab(t, { skipPermitUnload: true, animate: false });
+}
+
 // storage.local as the extension sees it: the IndexedDB backend, with the
 // change event that storage.local.set() fires.
 async function storageDB() {
@@ -239,6 +356,15 @@ async function setOption(key, value) {
 async function getOption(key) {
   const [, db] = await storageDB();
   return (await db.get([key]))[key];
+}
+
+// Groupies listens to its shortcuts by the time it has looked at the defaults.
+async function waitForStart() {
+  const start = Date.now();
+  while (!await getOption('settled')) {
+    if (Date.now() - start > 15000) throw new Error('Groupies did not start');
+    await sleep(100);
+  }
 }
 
 // ── Keys, sent the way real key presses arrive ──
@@ -282,6 +408,7 @@ function shortcut(s) {
   const mods = parts.map(p => ({ Ctrl: 'Control', Alt: 'Alt', Shift: 'Shift' }[p]));
   const arrow = { Up: 'ArrowUp', Down: 'ArrowDown', Left: 'ArrowLeft', Right: 'ArrowRight' }[key];
   if (arrow) press(arrow, mods);
+  else if (key in NAMED) press(key, mods);
   else if (/^[0-9]$/.test(key)) press(mods.includes('Shift') ? SHIFTED_DIGITS[key] : key, mods);
   else press(mods.includes('Shift') ? key.toUpperCase() : key.toLowerCase(), mods);
 }

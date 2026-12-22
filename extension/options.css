@@ -31,12 +31,13 @@ h2 {
 }
 
 .note { margin: 6px 0 12px; color: var(--muted); }
+.shortcuts + .note { margin: 12px 0 0; }
 
 /* ── Shortcut rows ── */
 
 .shortcuts {
-  border: 1px solid var(--line);
-  border-radius: 8px;
+  background: var(--card);
+  border-radius: 14px;
 }
 
 .row {
@@ -44,7 +45,7 @@ h2 {
   grid-template-columns: 1fr auto auto;
   align-items: center;
   column-gap: 10px;
-  padding: 9px 12px;
+  padding: 9px 14px;
 }
 .row + .row { border-top: 1px solid var(--line); }
 
@@ -53,7 +54,6 @@ h2 {
   font-size: 12px;
   color: var(--muted);
 }
-.row .status:empty { display: none; }
 .row .status.ok    { color: var(--ok); }
 .row .status.error { color: var(--error); }
 
@@ -95,6 +95,7 @@ button.link:hover, .reset:hover { text-decoration: underline; }
 .reset[hidden] { display: inline-block; visibility: hidden; }
 
 .check {
+  accent-color: var(--accent);
   display: flex;
   align-items: center;
   gap: 8px;

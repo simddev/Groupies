@@ -1,29 +1,37 @@
-/* Shared by the popup and the options page. */
+/* Shared by the popup and the options page. The colors of Firefox's Nova
+   design: its panels, its accent, and its tab groups. */
 
 :root {
   color-scheme: light dark;
 
-  --bg: light-dark(#ffffff, #2b2a33);
-  --fg: light-dark(#15141a, #fbfbfe);
-  --muted: light-dark(#5b5b66, #bfbfc9);
-  --line: light-dark(#e0e0e6, #4a4953);
-  --hover: light-dark(#f0f0f4, #3a3944);
-  --selected: light-dark(#dfe9fd, #34405b);
-  --accent: light-dark(#0061e0, #00ddff);
-  --ok: light-dark(#017a40, #54ffbd);
-  --error: light-dark(#c50042, #ff9aa2);
-  --key-bg: light-dark(#f0f0f4, #23222b);
+  --bg: light-dark(#ffffff, #171519);
+  --card: light-dark(#f4f2f9, #252428);
+  --fg: light-dark(#180e30, #f2f0f8);
+  --muted: light-dark(#605970, #aeacb3);
+  --line: light-dark(#dcd9e4, #434147);
+  --selected: light-dark(#ddd3f8, #473f61);
+  --accent: light-dark(#764edd, #b89cff);
+  --ok: light-dark(#06674b, #4acca6);
+  --error: light-dark(#c52d4f, #ffb6bf);
+  --key-bg: light-dark(#ffffff, #171519);
 
-  /* Firefox's own tab group colors, so the dots match the tab strip. */
-  --group-blue:   light-dark(oklch(62% 0.24 260), oklch(76% 0.2 260));
-  --group-purple: light-dark(oklch(62% 0.21 315), oklch(76% 0.17 315));
-  --group-cyan:   light-dark(oklch(62% 0.21 205), oklch(76% 0.14 205));
-  --group-orange: light-dark(oklch(65% 0.21 50), oklch(79% 0.17 50));
-  --group-yellow: light-dark(oklch(65% 0.24 90), oklch(79% 0.2 90));
-  --group-pink:   light-dark(oklch(62% 0.21 360), oklch(76% 0.17 360));
-  --group-green:  light-dark(oklch(62% 0.21 145), oklch(76% 0.17 145));
+  /* The colors of the Groupies icon. */
+  --orange: light-dark(#cd4208, #ff9565);
+  --violet: light-dark(#764edd, #b89cff);
+  --cyan: light-dark(#0a809f, #4cc4e1);
+
+  /* Firefox's own tab group colors, so a group looks like it does in the tab
+     strip, with the color of the text on them. */
+  --group-blue:   light-dark(#455fe7, #7bb2ff);
+  --group-purple: light-dark(#9540c8, #d490ff);
+  --group-cyan:   light-dark(#0a809f, #4cc4e1);
+  --group-orange: light-dark(#cd4208, #ff9565);
+  --group-yellow: light-dark(#b26100, #f3a81e);
+  --group-pink:   light-dark(#b32e9f, #f585d3);
+  --group-green:  light-dark(#008865, #4acca6);
   --group-grey:   light-dark(#515054, #949297);
-  --group-red:    light-dark(oklch(62% 0.21 15), oklch(76% 0.17 15));
+  --group-red:    light-dark(#c52d4f, #ff8998);
+  --on-group: light-dark(#ffffff, #171519);
 }
 
 .color-blue   { --group: var(--group-blue); }
@@ -37,11 +45,15 @@
 .color-red    { --group: var(--group-red); }
 
 kbd {
-  font-family: inherit;
-  font-size: 11px;
+  display: inline-block;
+  min-width: 22px;
+  padding: 2px 6px;
+  font: 600 11px/16px system-ui, sans-serif;
+  text-align: center;
+  white-space: nowrap;
+  color: var(--fg);
   background: var(--key-bg);
   border: 1px solid var(--line);
-  border-radius: 4px;
-  padding: 1px 5px;
-  white-space: nowrap;
+  border-bottom-width: 2px;
+  border-radius: 6px;
 }

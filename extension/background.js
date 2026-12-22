@@ -62,8 +62,10 @@ function lastUsed(tab) {
 // ─── Tabs and groups ──────────────────────────────────────────────────────────
 
 // The active tab plus any others the user has Ctrl+clicked in the tab strip.
-function selectedTabs(windowId) {
-    return browser.tabs.query({ windowId, highlighted: true });
+// Firefox View counts as a tab, a hidden one, but has no place in a group.
+async function selectedTabs(windowId) {
+    const tabs = await browser.tabs.query({ windowId, highlighted: true });
+    return tabs.filter(t => !t.hidden);
 }
 
 async function groupWithTabs(groupId) {
@@ -72,7 +74,8 @@ async function groupWithTabs(groupId) {
     return { group, windowTabs, tabs: windowTabs.filter(t => t.groupId === groupId) };
 }
 
-// Groups of a window in tab strip order, with their tab counts.
+// Groups of a window in tab strip order, with their number of tabs and when
+// one of those was last used.
 async function listGroups(windowId) {
     const [groups, tabs] = await Promise.all([
         browser.tabGroups.query({ windowId }),
@@ -85,12 +88,14 @@ async function listGroups(windowId) {
         collapsed: g.collapsed,
         tabCount: 0,
         index: Infinity,
+        usedAt: 0,
     }]));
     for (const tab of tabs) {
         const group = byId.get(tab.groupId);
         if (group) {
             group.tabCount++;
             group.index = Math.min(group.index, tab.index);
+            group.usedAt = Math.max(group.usedAt, lastUsed(tab));
         }
     }
     return [...byId.values()].sort((a, b) => a.index - b.index);
@@ -102,7 +107,31 @@ async function groupAt(windowId, position) {
     return position === 'last' ? groups.at(-1) : groups[position - 1];
 }
 
-let lastToggle = Promise.resolve();
+// Coming from elsewhere, go to the tab used last in the group; from inside
+// it, to its first tab.
+async function goToGroup(groupId, { expand }) {
+    const { group, tabs } = await groupWithTabs(groupId);
+    if (!tabs.length) return;  // closed in the meantime
+    tabs.sort((a, b) => a.index - b.index);
+    const target = tabs.some(t => t.active)
+        ? tabs[0]
+        : tabs.reduce((last, t) => (lastUsed(t) > lastUsed(last) ? t : last));
+    if (expand && group.collapsed) await browser.tabGroups.update(groupId, { collapsed: false });
+    await browser.tabs.update(target.id, { active: true });
+}
+
+// For actions that depend on where the last one left off. They run one at a
+// time: two quick presses would otherwise both find the tabs as they were
+// before the first, and count as one.
+let lastInLine = Promise.resolve();
+
+function inTurn(action) {
+    return step => {
+        const done = lastInLine.then(() => action(step));
+        lastInLine = done.catch(() => {});
+        return done;
+    };
+}
 
 const actions = {
     collapse({ groupId }) {
@@ -113,32 +142,50 @@ const actions = {
         return browser.tabGroups.update(groupId, { collapsed: false });
     },
 
+    // Collapses or expands every group of the window.
+    async all({ windowId, collapsed }) {
+        const groups = await browser.tabGroups.query({ windowId, collapsed: !collapsed });
+        await Promise.all(groups.map(g => browser.tabGroups.update(g.id, { collapsed })));
+    },
+
     async ungroup({ groupId }) {
         const { tabs } = await groupWithTabs(groupId);
         await browser.tabs.ungroup(tabs.map(t => t.id));
     },
 
     async close({ groupId }) {
-        const { group, tabs, windowTabs } = await groupWithTabs(groupId);
-        if (tabs.length === windowTabs.length) {
-            // Closing every tab in a window closes the window as well. Firefox's
-            // own Delete Group leaves a new tab behind instead, so do the same.
-            const tab = await browser.tabs.create({ windowId: group.windowId });
-            if (tab.groupId !== NO_GROUP) await browser.tabs.ungroup(tab.id);
-        }
+        const { group: { windowId }, tabs, windowTabs } = await groupWithTabs(groupId);
         const ids = tabs.map(t => t.id);
-        if (tabs[0].incognito && ids.length > 1) {
-            // When all tabs of a group close at once, Firefox saves the group
-            // so it can be reopened. It refuses to do that in a private window,
-            // and then nothing closes at all. Close all but one tab first, so
-            // the group is never closed whole.
-            await browser.tabs.remove(ids.slice(0, -1));
-            await browser.tabs.remove(ids.at(-1));
-        } else {
-            // Closed together, the tabs of a group of two or more are saved
-            // as a group, and Ctrl+Shift+T brings the whole group back.
-            await browser.tabs.remove(ids);
+        const tabsLeft = async () => (await groupWithTabs(groupId).catch(() => ({ tabs: [] }))).tabs.length;
+
+        // Closing the last tab of a window closes the window as well. Firefox's
+        // own Delete Group leaves a new tab behind instead, so do the same.
+        // Hidden tabs, such as Firefox View, do not keep a window open.
+        let spare = null;
+        if (!windowTabs.some(t => t.groupId !== groupId && !t.hidden)) {
+            spare = await browser.tabs.create({ windowId });
+            if (spare.groupId !== NO_GROUP) await browser.tabs.ungroup(spare.id);
         }
+
+        if (!tabs[0].incognito) {
+            // Closed together, the tabs of a group are saved as a group, and
+            // Ctrl+Shift+T brings the whole group back. For a single tab
+            // Firefox does that only when it is listed more than once. It
+            // takes a list as long as the window has tabs for all of them and
+            // closes the window, so make the list much longer than that.
+            const list = ids.length > 1 ? ids : Array(windowTabs.length + 100).fill(ids[0]);
+            await browser.tabs.remove(list);
+        } else {
+            // Firefox does not save groups from private windows, and closing
+            // one whole fails without closing anything. So close all but one
+            // tab first. When more than one is left, a page asked whether to
+            // leave it and the answer was no: keep the rest of the group too.
+            await browser.tabs.remove(ids.slice(0, -1));
+            if (await tabsLeft() === 1) await browser.tabs.remove(ids.at(-1));
+        }
+
+        // The group is still there when a page did not want to be left.
+        if (spare && await tabsLeft()) await browser.tabs.remove(spare.id);
     },
 
     async create({ windowId, title }) {
@@ -161,35 +208,41 @@ const actions = {
         if (tabs.length) await browser.tabs.ungroup(tabs.map(t => t.id));
     },
 
-    // Collapses or expands a group without leaving the current tab.
-    // One at a time: two quick presses would otherwise both see the group as
-    // it was before the first, and count as one.
-    toggle({ windowId, position }) {
-        const done = lastToggle.then(async () => {
-            const group = await groupAt(windowId, position);
-            if (group) await browser.tabGroups.update(group.id, { collapsed: !group.collapsed });
-        });
-        lastToggle = done.catch(() => {});
-        return done;
-    },
-
-    // Coming from elsewhere, go to the tab used last in the group; from inside
-    // it, to its first tab. A collapsed group expands.
-    async go({ windowId, position, groupId }) {
-        if (groupId === undefined) {
-            groupId = (await groupAt(windowId, position))?.id;
-            if (groupId === undefined) return;  // fewer groups than that
-        }
-        const { group, windowTabs, tabs } = await groupWithTabs(groupId);
-        if (!tabs.length) return;  // closed in the meantime
-        tabs.sort((a, b) => a.index - b.index);
-        const current = windowTabs.find(t => t.active);
-        const target = current?.groupId === groupId
-            ? tabs[0]
-            : tabs.reduce((last, t) => (lastUsed(t) > lastUsed(last) ? t : last));
+    // Opens a new tab at the end of the group, like Firefox's own New Tab in
+    // Group. With an opener from the group, Firefox puts the tab in the group
+    // right away, and goes back to the opener when the tab closes.
+    newTab: inTurn(async ({ groupId }) => {
+        const { group, tabs } = await groupWithTabs(groupId);
+        const end = Math.max(...tabs.map(t => t.index)) + 1;
+        const opener = tabs.find(t => t.active) ?? tabs.at(-1);
+        const tab = await browser.tabs.create({ windowId: group.windowId, index: end, openerTabId: opener.id });
+        if (tab.groupId !== groupId) await browser.tabs.group({ groupId, tabIds: tab.id });
         if (group.collapsed) await browser.tabGroups.update(groupId, { collapsed: false });
-        await browser.tabs.update(target.id, { active: true });
-    },
+    }),
+
+    // Collapses or expands a group without leaving the current tab.
+    toggle: inTurn(async ({ windowId, position }) => {
+        const group = await groupAt(windowId, position);
+        if (group) await browser.tabGroups.update(group.id, { collapsed: !group.collapsed });
+    }),
+
+    // A collapsed group expands.
+    go: inTurn(async ({ windowId, position, groupId }) => {
+        groupId ??= (await groupAt(windowId, position))?.id;
+        if (groupId !== undefined) await goToGroup(groupId, { expand: true });
+    }),
+
+    // The nearest group to the right of the current tab, or with by: -1 to the
+    // left, around the end of the tab strip. A collapsed group stays collapsed
+    // and shows only the tab arrived at: going through the groups should not
+    // leave them all expanded.
+    step: inTurn(async ({ windowId, by }) => {
+        const [current] = await browser.tabs.query({ windowId, active: true });
+        const groups = (await listGroups(windowId)).filter(g => g.id !== current.groupId);
+        if (by < 0) groups.reverse();
+        const next = groups.find(g => (g.index - current.index) * by > 0) ?? groups[0];
+        if (next) await goToGroup(next.id, { expand: false });
+    }),
 };
 
 function runAction(step) {
@@ -200,31 +253,41 @@ function runAction(step) {
 }
 
 // What a command does with the given active tab: run an action straight away,
-// or open a picker so the user can choose the group. Must stay synchronous,
-// see the note on collapsedById.
+// or show a view of the popup, as a rule a list to choose the group from. Must
+// stay synchronous, see the note on collapsedById.
 function plan(command, tab) {
     const { windowId } = tab;
+    const list = mode => ({ view: { mode } });
     const groupId = tab.groupId ?? NO_GROUP;
     const inGroup = groupId !== NO_GROUP;
     const collapsed = collapsedById.get(groupId);
 
     switch (command) {
+        // Firefox View is an active but hidden tab that cannot go in a group.
         case 'new-group':
-            return { action: 'create', windowId };
+            return tab.hidden ? null : { action: 'create', windowId };
         case 'move-to-group':
-            return { picker: 'move' };
+            return tab.hidden ? null : list('move');
         case 'remove-from-group':
             return { action: 'remove', windowId };
+        case 'new-tab':
+            return inGroup ? { action: 'newTab', groupId } : list('newTab');
+        case 'rename-group':
+            return inGroup ? { view: { mode: 'rename', groupId } } : list('rename');
         case 'collapse-group':
-            return inGroup && collapsed === false ? { action: 'collapse', groupId } : { picker: 'collapse' };
+            return inGroup && collapsed === false ? { action: 'collapse', groupId } : list('collapse');
         case 'expand-group':
-            return inGroup && collapsed === true ? { action: 'expand', groupId } : { picker: 'expand' };
+            return inGroup && collapsed === true ? { action: 'expand', groupId } : list('expand');
         case 'ungroup':
-            return inGroup ? { action: 'ungroup', groupId } : { picker: 'ungroup' };
+            return inGroup ? { action: 'ungroup', groupId } : list('ungroup');
         case 'close-group':
-            return inGroup ? { action: 'close', groupId } : { picker: 'close' };
+            return inGroup ? { action: 'close', groupId } : list('close');
         case 'go-to-group':
-            return { picker: 'go' };
+            return list('go');
+        case 'next-group':
+            return { action: 'step', windowId, by: 1 };
+        case 'previous-group':
+            return { action: 'step', windowId, by: -1 };
         case 'last-group':
             return { action: 'go', windowId, position: 'last' };
         case 'toggle-last-group':
@@ -255,6 +318,11 @@ function openPopup(view, windowId) {
         pendingView = null;
         console.error('Groupies: could not open the popup.', error);
     });
+}
+
+// For the popup, which calls it directly: a message would take too long.
+function menuIsNext() {
+    return !pendingView;
 }
 
 function popupsIn(windowId) {
@@ -289,12 +357,12 @@ async function popupContext(windowId, view) {
 }
 
 // A command chosen from the popup menu. Same as the shortcut, except that a
-// picker is shown in the popup that is already open.
+// view is shown in the popup that is already open.
 async function commandFromMenu(command, windowId) {
     const [tab] = await browser.tabs.query({ windowId, active: true });
     const step = tab && plan(command, tab);
     if (!step) return { done: true };
-    if (step.picker) return { view: { mode: step.picker } };
+    if (step.view) return { view: step.view };
     const result = await runAction(step);
     if (step.action === 'create' && settings.askName) {
         return { view: { mode: 'name', groupId: result } };
@@ -334,6 +402,34 @@ function verified(command, tab) {
     return true;
 }
 
+// ─── Default shortcuts ────────────────────────────────────────────────────────
+//
+// Firefox gives commands the shortcuts from the manifest. Some of those may not
+// work here, see defaults.js, so replace them. Each default is looked at only
+// once per language: after that the user may have chosen the same one again.
+// In another language, the replacements are open to change like the defaults.
+
+async function settleShortcuts() {
+    const language = browser.i18n.getUILanguage();
+    const [commands, manifest, { settled: before }] = await Promise.all([
+        browser.commands.getAll(),
+        manifestShortcuts(),
+        browser.storage.local.get({ settled: {} }),
+    ]);
+    const isNew = c => before.language !== language || before.manifest?.[c.name] !== manifest[c.name];
+    if (!commands.some(isNew)) return;
+
+    const isDefault = c => c.shortcut === manifest[c.name] || c.shortcut === before.defaults?.[c.name];
+    const open = commands.filter(c => isNew(c) && isDefault(c));
+    const defaults = await defaultShortcuts(commands.filter(c => !open.includes(c)));
+    for (const { name, shortcut } of open) {
+        if (shortcut !== defaults[name]) await browser.commands.update({ name, shortcut: defaults[name] });
+    }
+    await browser.storage.local.set({ settled: { language, manifest, defaults } });
+}
+
+settleShortcuts().catch(error => console.error('Groupies: could not set the shortcuts.', error));
+
 // ─── Wiring ───────────────────────────────────────────────────────────────────
 
 browser.commands.onCommand.addListener((command, tab) => {
@@ -342,8 +438,8 @@ browser.commands.onCommand.addListener((command, tab) => {
     const step = plan(command, tab);
     if (!step) return;
 
-    if (step.picker) {
-        openPopup({ mode: step.picker }, tab.windowId);
+    if (step.view) {
+        openPopup(step.view, tab.windowId);
         return;
     }
 

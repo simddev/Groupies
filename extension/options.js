@@ -18,7 +18,7 @@ const TEST_PRESS_WAIT = 10000;
 // The box each row goes in.
 function boxFor(name) {
     if (/^toggle-/.test(name)) return 'toggle-shortcuts';
-    if (/^(go-to-group|group-[1-8]|last-group)$/.test(name)) return 'group-shortcuts';
+    if (/^(go-to-group|(next|previous|last)-group|group-[1-8])$/.test(name)) return 'group-shortcuts';
     return 'shortcuts';
 }
 
@@ -50,14 +50,17 @@ function buildRow(command) {
     el.className = 'row';
 
     const label = document.createElement('span');
+    label.id = `label-${command.name}`;
     label.textContent = command.description;
 
     // Not a <button>: a button clicks itself on Space or Enter keyup, which
     // would restart recording right after a shortcut that uses those keys.
     const button = document.createElement('div');
     button.className = 'shortcut';
+    button.id = `shortcut-${command.name}`;
     button.tabIndex = 0;
     button.setAttribute('role', 'button');
+    button.setAttribute('aria-labelledby', `${label.id} ${button.id}`);
     button.addEventListener('click', () => startRecording(command.name));
     button.addEventListener('keydown', e => {
         if (e.key === 'Enter' || e.key === ' ') {
@@ -69,11 +72,14 @@ function buildRow(command) {
     const reset = document.createElement('button');
     reset.type = 'button';
     reset.className = 'reset';
+    reset.id = `reset-${command.name}`;
     reset.textContent = 'Reset';
+    reset.setAttribute('aria-labelledby', `${reset.id} ${label.id}`);
     reset.addEventListener('click', () => resetShortcut(command.name));
 
     const status = document.createElement('div');
     status.className = 'status';
+    status.setAttribute('role', 'status');
 
     el.append(label, button, reset, status);
     return { el, button, reset, status };
@@ -145,10 +151,8 @@ function startRecording(name) {
             setStatus(name, result.error, 'error');
             return;
         }
-        const clash = commands.find(c => c.name !== name && c.shortcut === result.shortcut);
-        if (clash) {
+        if (usedElsewhere(name, result.shortcut)) {
             button.textContent = 'Press keys';
-            setStatus(name, `${formatShortcut(result.shortcut, os)} is already used for "${clash.description}".`, 'error');
             return;
         }
         stop();
@@ -171,6 +175,14 @@ function startRecording(name) {
     button.addEventListener('blur', cancel);
     button.focus();
     recording = { name, cancel };
+}
+
+// Says so when another command has the shortcut already.
+function usedElsewhere(name, shortcut) {
+    const other = commands.find(c => c.name !== name && c.shortcut === shortcut);
+    if (!other) return false;
+    setStatus(name, `${formatShortcut(shortcut, os)} is already used for "${other.description}".`, 'error');
+    return true;
 }
 
 function modifiersOf(e) {
@@ -233,8 +245,14 @@ async function apply(name, shortcut) {
 async function resetShortcut(name) {
     recording?.cancel();
     stopTest();
+    if (defaults[name] && usedElsewhere(name, defaults[name])) return;
     await browser.commands.reset(name);
     await refresh();
+    if (currentShortcut(name) !== defaults[name]) {
+        // The default on this computer is another one than in the manifest.
+        await browser.commands.update({ name, shortcut: defaults[name] });
+        await refresh();
+    }
     const shortcut = currentShortcut(name);
     if (shortcut) askForTestPress(name, shortcut);
     else setStatus(name, '');
@@ -255,8 +273,8 @@ function askForTestPress(name, shortcut) {
     setStatus(name, `Saved. Press ${keys} once to check that it works.`);
     const timer = setTimeout(() => {
         if (testing?.name !== name) return;
-        setStatus(name, `Nothing arrived yet. If you did press ${keys}, Firefox or your desktop is `
-            + 'probably using it for something else, so pick another one.', 'error');
+        setStatus(name, `Nothing arrived yet. If you did press ${keys}, another add-on, Firefox or your `
+            + 'desktop is probably using it, so pick another one.', 'error');
     }, TEST_PRESS_WAIT);
     testing = { name, timer };
     port.postMessage({ type: 'verify', command: name });
@@ -280,9 +298,7 @@ port.onMessage.addListener(message => {
 
 async function init() {
     os = await platform;
-    defaults = Object.fromEntries(
-        Object.entries(browser.runtime.getManifest().commands)
-            .map(([name, { suggested_key: keys }]) => [name, keys?.[os] ?? keys?.default ?? '']));
+    defaults = await defaultShortcuts();
     if (os === 'mac') {
         for (const kbd of document.querySelectorAll('kbd')) {
             if (kbd.textContent === 'Ctrl') kbd.textContent = '⌘';

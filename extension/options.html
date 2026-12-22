@@ -25,7 +25,8 @@
       </p>
       <div id="shortcuts" class="shortcuts"></div>
       <p class="note">
-        Firefox has its own editor for extension shortcuts as well.
+        If another add-on uses the same shortcut, only one of the two gets it.
+        Firefox marks such shortcuts in its own list for all add-ons.
         <button id="firefox-editor" type="button" class="link">Open it</button>
       </p>
     </section>
@@ -33,8 +34,9 @@
     <section>
       <h2>Collapsing and expanding by number</h2>
       <p class="note">
-        Groups count from the left, in the window you are in. The same shortcut
-        opens and closes the group, and you stay on the tab you are on.
+        Groups count from the left, or from the top with vertical tabs, in the
+        window you are in. The same shortcut collapses the group and expands it
+        again, and you stay on the tab you are on.
       </p>
       <div id="toggle-shortcuts" class="shortcuts"></div>
     </section>
@@ -42,9 +44,10 @@
     <section>
       <h2>Going to a group</h2>
       <p class="note">
-        Groups count from the left, in the window you are in. Groupies takes you
-        to the tab you used last in the group, or to its first tab if you are
-        already in the group. A collapsed group expands.
+        Groupies takes you to the tab you used last in the group, or to its first
+        tab if you are already in the group. A collapsed group expands, except
+        with next and previous: there, only the tab you arrive at shows. Groups
+        count as above.
       </p>
       <div id="group-shortcuts" class="shortcuts"></div>
     </section>
@@ -52,10 +55,10 @@
     <section>
       <h2>How the shortcuts pick a group</h2>
       <p class="note">
-        Collapse, expand and both kinds of close act on the group of the current tab.
-        When that is not possible, for example because the tab is not in a group,
-        a list of the window's groups opens so you can pick one with the arrow keys
-        and <kbd>Enter</kbd>. Typing filters the list.
+        New tab, rename, collapse, expand and both kinds of close act on the group
+        of the current tab. When that is not possible, for example because the tab
+        is not in a group, a list of the window's groups opens so you can pick one
+        with the arrow keys and <kbd>Enter</kbd>. Typing filters the list.
       </p>
       <p class="note">
         Moving tabs always opens the list. When no group matches what you typed,
@@ -74,6 +77,7 @@
   </main>
 
   <script src="shared.js"></script>
+  <script src="defaults.js"></script>
   <script src="options.js"></script>
 </body>
 </html>

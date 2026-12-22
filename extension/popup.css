@@ -1,61 +1,188 @@
 * { box-sizing: border-box; margin: 0; padding: 0; }
 
+[hidden] { display: none !important; }
+
 body {
-  width: 360px;
-  font: 13px/1.4 system-ui, sans-serif;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 440px;
+  max-height: 600px; /* as high as Firefox lets a popup get */
+  padding: 16px;
+  font: 15px/20px system-ui, sans-serif;
   background: var(--bg);
   color: var(--fg);
 }
 
-[hidden] { display: none !important; }
+/* The menu is wider, with the filter next to the title. */
+body.menu {
+  display: grid;
+  grid-template: auto auto minmax(0, 1fr) auto / auto minmax(0, 1fr);
+  gap: 12px 20px;
+  width: 720px;
+}
+.menu > :not(header, #input-row) { grid-column: 1 / -1; }
+
+/* As high as the menu will be, so that the popup opens in its final size. Set
+   by the script, the list keeps its height while it is filtered. */
+.menu.loading { min-height: 505px; }
+.menu > :is(#list, #message:not(.error)) { height: var(--list-height); }
 
 header {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 10px 12px;
-  border-bottom: 1px solid var(--line);
+  gap: 10px;
 }
-header img { width: 18px; height: 18px; }
-h1 { font-size: 13px; font-weight: 600; }
+header img { width: 26px; height: 26px; }
+h1 { font-size: 18px; font-weight: 600; }
 
-#input-row { padding: 8px 12px 4px; }
+.icon {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* ── Input box ── */
+
+#input-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+#input-row .icon {
+  position: absolute;
+  left: 11px;
+  color: var(--muted);
+  pointer-events: none;
+}
 
 /* Until the background says which view this is, the box is there to catch
    keys typed straight after the shortcut, but not shown. */
-body.loading #input-row { opacity: 0; }
+.loading #input-row { opacity: 0; }
 
-input[type="text"] {
+#input {
   width: 100%;
-  padding: 6px 8px;
+  height: 40px;
+  padding: 0 12px 0 40px;
   font: inherit;
   color: inherit;
   background: var(--bg);
   border: 1px solid var(--line);
-  border-radius: 6px;
+  border-radius: 12px;
   outline: none;
 }
-input[type="text"]:focus { border-color: var(--accent); }
+#input::placeholder { color: var(--muted); opacity: 1; }
+#input:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
 
-/* ── List (menu and picker) ── */
+/* The name of a group has the group's color in place of the magnifier. */
+.form #input-row .icon { display: none; }
+.form #input-row::before {
+  content: '';
+  position: absolute;
+  left: 13px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--group);
+}
+
+/* ── Sections ── */
+
+.card {
+  padding: 6px;
+  background: var(--card);
+  border-radius: 14px;
+}
+
+h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 26px;
+  padding: 0 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+/* ── The groups of the window, at the top of the menu ── */
+
+/* The label of a group, in the shape Firefox gives it in the tab strip. */
+.chip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 180px;
+  height: 26px;
+  padding: 0 11px;
+  font: 600 13px/20px system-ui, sans-serif;
+  color: var(--on-group);
+  background: var(--group);
+  border: 2px solid var(--group);
+  border-radius: 13px 13px 13px 4px;
+}
+.chip.collapsed { color: var(--group); background: transparent; }
+.chip b { font-weight: 400; }
+.chip span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+button.chip { cursor: pointer; outline: none; }
+button.chip:hover { filter: brightness(1.12); }
+h2 > .chip { height: 20px; padding: 0 9px; font-size: 12px; }
+
+#groups h2 { gap: 16px; padding: 0 2px; }
+#groups-title { flex: 1; }
+#chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-height: 66px; /* two lines */
+  padding-top: 8px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+
+/* ── List ── */
 
 #list {
-  list-style: none;
-  padding: 4px;
-  max-height: 360px;
+  display: flex;
+  gap: 10px;
+  min-height: 0;
   overflow-y: auto;
+}
+.column {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
 }
 
 .item {
   display: flex;
   align-items: center;
-  gap: 9px;
-  padding: 6px 8px;
-  border-radius: 6px;
+  gap: 10px;
+  height: 38px;
+  padding: 0 8px;
+  border-radius: 10px;
   cursor: pointer;
 }
-.item:hover { background: var(--hover); }
 .item.selected { background: var(--selected); }
+.item.off { opacity: 0.45; cursor: default; }
+
+/* An entry alone in its section is as big as the section. */
+.card:has(> .item:only-child) { padding: 0; }
+.card > .item:only-child { padding: 0 14px; border-radius: 14px; }
 
 .item .label {
   flex: 1;
@@ -65,65 +192,91 @@ input[type="text"]:focus { border-color: var(--accent); }
   white-space: nowrap;
 }
 .item .label.unnamed { font-style: italic; color: var(--muted); }
-.item .meta { color: var(--muted); font-size: 12px; white-space: nowrap; }
+.item .meta { font-size: 13px; color: var(--muted); white-space: nowrap; }
+.item.selected :is(.meta, .unnamed) { color: inherit; }
 
-.item .dot {
+.tile {
+  display: grid;
   flex: none;
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  background: var(--group);
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  color: var(--tone, var(--muted));
+  background: color-mix(in srgb, var(--tone, var(--muted)) 17%, transparent);
+  border-radius: 8px;
 }
-.item.collapsed .dot { background: transparent; box-shadow: inset 0 0 0 2px var(--group); }
+.tile .icon { width: 18px; height: 18px; }
+.tone-orange { --tone: var(--orange); }
+.tone-violet { --tone: var(--violet); }
+.tone-cyan   { --tone: var(--cyan); }
 
-.item .glyph {
+/* The number of a group, on its color. A collapsed group is hollow. */
+.badge {
+  display: grid;
   flex: none;
-  width: 10px;
-  text-align: center;
-  color: var(--muted);
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  font-size: 13px;
   font-weight: 600;
+  color: var(--on-group);
+  background: var(--group);
+  border: 2px solid var(--group);
+  border-radius: 14px 14px 14px 5px;
 }
+.collapsed .badge { color: var(--group); background: transparent; }
 
-.item.note { color: var(--muted); cursor: default; }
-.item.note:hover { background: none; }
-
-.separator { height: 1px; margin: 4px 6px; background: var(--line); }
+/* The last key is the one that tells the shortcuts apart. */
+.keys { display: flex; gap: 3px; }
+.keys kbd:not(:last-child) { color: var(--muted); }
+.keys kbd:last-child { min-width: 26px; } /* as wide as W, to line up */
 
 /* ── Naming a group ── */
 
 #swatches {
   display: flex;
   justify-content: space-between;
-  padding: 10px 12px 8px;
+  padding: 4px 6px;
 }
 
 .swatch {
-  width: 22px;
-  height: 22px;
+  width: 28px;
+  height: 28px;
   border: none;
   border-radius: 50%;
   background: var(--group);
   cursor: pointer;
   outline: none;
 }
-.swatch[aria-checked="true"] { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--group); }
-.swatch:focus-visible { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--accent); }
+.swatch[aria-checked="true"] { box-shadow: 0 0 0 3px var(--bg), 0 0 0 5px var(--group); }
+.swatch:focus-visible { box-shadow: 0 0 0 3px var(--bg), 0 0 0 5px var(--accent); }
 
-/* ── Messages and footer ── */
+/* ── Messages and hints ── */
 
 #message {
-  padding: 14px 12px;
+  padding: 18px 14px;
+  color: var(--muted);
+  text-align: center;
+  background: var(--card);
+  border-radius: 14px;
+}
+#message.error { padding: 10px 14px; color: var(--error); }
+
+#hint { display: flex; gap: 16px; }
+.explained {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 400;
   color: var(--muted);
 }
-#message.error { color: var(--error); }
+.explained kbd { color: inherit; }
 
-footer {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 8px;
-  padding: 7px 12px;
-  border-top: 1px solid var(--line);
-  color: var(--muted);
-  font-size: 11px;
+/* With high contrast colors, backgrounds are gone. */
+@media (forced-colors: active) {
+  #input, #input-row .icon { color: FieldText; }
+  .item.selected { outline: 2px solid Highlight; outline-offset: -2px; }
+  .card, #message { border: 1px solid CanvasText; }
+  .badge, .chip, .swatch, .form #input-row::before { forced-color-adjust: none; }
 }

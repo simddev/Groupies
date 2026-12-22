@@ -1,8 +1,8 @@
 {
   "manifest_version": 2,
   "name": "Groupies",
-  "version": "0.2.0",
-  "description": "Keyboard shortcuts for Firefox tab groups. Create, collapse, expand, ungroup and close groups, and move tabs in and out of them without touching the mouse.",
+  "version": "0.3.0",
+  "description": "Keyboard shortcuts for Firefox tab groups. Create, rename, collapse, expand, ungroup and close groups, jump between them, and move tabs in and out of them without touching the mouse.",
 
   "permissions": [
     "tabGroups",
@@ -10,7 +10,7 @@
   ],
 
   "background": {
-    "scripts": ["background.js"],
+    "scripts": ["shared.js", "defaults.js", "background.js"],
     "persistent": true
   },
 
@@ -45,6 +45,14 @@
       "suggested_key": { "default": "Alt+Shift+N" },
       "description": "Create a group from the current tab"
     },
+    "new-tab": {
+      "suggested_key": { "default": "Alt+Shift+C" },
+      "description": "Open a new tab in the current group"
+    },
+    "rename-group": {
+      "suggested_key": { "default": "Alt+Shift+L" },
+      "description": "Rename a group or change its color"
+    },
     "move-to-group": {
       "suggested_key": { "default": "Alt+Shift+M" },
       "description": "Move the current tab to a group"
@@ -62,7 +70,7 @@
       "description": "Expand a group"
     },
     "ungroup": {
-      "suggested_key": { "default": "Alt+Shift+U" },
+      "suggested_key": { "default": "Alt+Shift+K" },
       "description": "Close a group but keep its tabs"
     },
     "close-group": {
@@ -72,6 +80,14 @@
     "go-to-group": {
       "suggested_key": { "default": "Alt+Shift+0" },
       "description": "Go to a group"
+    },
+    "next-group": {
+      "suggested_key": { "default": "Alt+Shift+X" },
+      "description": "Go to the next group"
+    },
+    "previous-group": {
+      "suggested_key": { "default": "Alt+Shift+Z" },
+      "description": "Go to the previous group"
     },
     "group-1": {
       "suggested_key": { "default": "Ctrl+Shift+1", "mac": "MacCtrl+Shift+1" },
@@ -106,7 +122,7 @@
       "description": "Go to group 8"
     },
     "last-group": {
-      "suggested_key": { "default": "Ctrl+Shift+9", "mac": "MacCtrl+Shift+9" },
+      "suggested_key": { "default": "Alt+Shift+End", "mac": "MacCtrl+Shift+9" },
       "description": "Go to the last group"
     },
     "toggle-group-1": {
