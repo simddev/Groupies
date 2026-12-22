@@ -21,7 +21,7 @@ import subprocess
 import sys
 import time
 
-from marionette import Browser
+from marionette import Browser, NoAnswer
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 EXT = os.path.join(os.path.dirname(HERE), 'extension')
@@ -2112,21 +2112,32 @@ def an_update_remembers_the_letters_it_gave(s):
     assert english == {}, english
 
 
-def run(tests):
-    """Runs the tests one after the other in one browser."""
-    failed = 0
+def start_browser():
+    """Starts a browser with Groupies in it that is ready for the tests."""
     b = Browser(BINARY)
     try:
         b.context('chrome')
         b.install_addon(EXT)
         time.sleep(0.5)
         s = Session(b)
-        print(s.js("return `${Services.appinfo.name} ${Services.appinfo.version}, ${Services.appinfo.OS}`;"))
         s.js('await waitForStart();')
         # The first command in a new browser can take two seconds, all others
         # take milliseconds.
         s.setup('G{A*}')
         s.js("command('collapse-group'); await until(() => gBrowser.tabGroups[0].collapsed, 'the first command', 15000);")
+        return s
+    except Exception:
+        b.quit()
+        raise
+
+
+def run(tests):
+    """Runs the tests one after the other in the same browser. When it hangs,
+    the test has failed, and the next one gets a new browser."""
+    failed = 0
+    s = start_browser()
+    try:
+        print(s.js("return `${Services.appinfo.name} ${Services.appinfo.version}, ${Services.appinfo.OS}`;"))
         for fn in tests:
             start = time.time()
             try:
@@ -2136,9 +2147,12 @@ def run(tests):
             except Exception as e:
                 failed += 1
                 print(f'FAIL  {fn.__name__}\n      {str(e).strip()[:1500]}')
+                if isinstance(e, NoAnswer):
+                    s.b.quit()
+                    s = start_browser()
             sys.stdout.flush()
     finally:
-        b.quit()
+        s.b.quit()
     return len(tests) - failed, failed
 
 

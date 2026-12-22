@@ -15,6 +15,14 @@ class MarionetteError(Exception):
     pass
 
 
+class NoAnswer(MarionetteError):
+    """The browser hangs or is gone."""
+
+
+# In seconds. A script has a shorter time limit of its own.
+ANSWER_WAIT = 90
+
+
 def free_port():
     with socket.socket() as s:
         s.bind(('127.0.0.1', 0))
@@ -55,47 +63,58 @@ class Browser:
         self.proc = subprocess.Popen(args, stdout=self.log, stderr=subprocess.STDOUT, env=env)
         self.sock = None
         self.msg_id = 0
-        self._connect()
+        try:
+            self._connect()
+        except Exception:
+            self.quit()
+            raise
 
     def _connect(self, timeout=60):
         deadline = time.time() + timeout
         while time.time() < deadline:
             try:
                 self.sock = socket.create_connection(('127.0.0.1', self.port), timeout=5)
-                self.sock.settimeout(120)
+                self.sock.settimeout(ANSWER_WAIT)
                 self._recv()  # greeting
                 self.command('WebDriver:NewSession', {'capabilities': {}})
                 return
-            except (ConnectionRefusedError, OSError):
+            except (NoAnswer, OSError):
                 if self.proc.poll() is not None:
-                    raise MarionetteError('browser exited early, see ' + self.log.name)
+                    raise NoAnswer('the browser exited early:\n' + self._last_words())
                 time.sleep(0.3)
-        raise MarionetteError('could not connect to Marionette')
+        raise NoAnswer('could not connect to Marionette:\n' + self._last_words())
+
+    def _last_words(self):
+        with open(self.log.name, encoding='utf-8', errors='replace') as f:
+            return ''.join(f.readlines()[-10:])
 
     def _recv(self):
         length = b''
         while not length.endswith(b':'):
             chunk = self.sock.recv(1)
             if not chunk:
-                raise MarionetteError('connection closed')
+                raise NoAnswer('the browser closed the connection')
             length += chunk
         size = int(length[:-1])
         data = b''
         while len(data) < size:
             chunk = self.sock.recv(size - len(data))
             if not chunk:
-                raise MarionetteError('connection closed')
+                raise NoAnswer('the browser closed the connection')
             data += chunk
         return json.loads(data)
 
     def command(self, name, params=None):
         self.msg_id += 1
         body = json.dumps([0, self.msg_id, name, params or {}]).encode()
-        self.sock.sendall(str(len(body)).encode() + b':' + body)
-        while True:
-            reply = self._recv()
-            if reply[0] == 1 and reply[1] == self.msg_id:
-                break
+        try:
+            self.sock.sendall(str(len(body)).encode() + b':' + body)
+            while True:
+                reply = self._recv()
+                if reply[0] == 1 and reply[1] == self.msg_id:
+                    break
+        except OSError as e:
+            raise NoAnswer(f'no answer from the browser: {e}\n' + self._last_words())
         _, _, error, result = reply
         if error:
             raise MarionetteError(f"{error.get('error')}: {error.get('message')}\n{error.get('stacktrace', '')}")
@@ -116,6 +135,7 @@ class Browser:
 
     def quit(self):
         try:
+            self.sock.settimeout(10)
             self.command('Marionette:Quit', {'flags': ['eForceQuit']})
         except Exception:
             pass
@@ -123,5 +143,6 @@ class Browser:
             self.proc.wait(timeout=20)
         except subprocess.TimeoutExpired:
             self.proc.kill()
+            self.proc.wait()
         self.log.close()
         shutil.rmtree(self.profile, ignore_errors=True)
