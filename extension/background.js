@@ -1,8 +1,5 @@
 'use strict';
 
-// Value of tab.groupId for a tab that is not in a group.
-const NO_GROUP = -1;
-
 const settings = { ...DEFAULT_SETTINGS };
 
 browser.storage.local.get(DEFAULT_SETTINGS).then(stored => Object.assign(settings, stored));
@@ -38,34 +35,42 @@ browser.tabGroups.query({}).then(groups => {
 });
 
 // ─── Tab use ──────────────────────────────────────────────────────────────────
-//
-// When each tab was last the active one. Firefox's own lastAccessed cannot
-// tell: it is set when a tab opens too, even in the background, so a tab
-// nobody has looked at would count as used. For tabs from before Groupies
-// started, as a rule restored from an earlier session, it is all there is.
 
-const started = Date.now();
-const activeAt = new Map();
+// The time of an event, never the same twice: while Firefox is busy, several can
+// arrive together, and their order still counts.
+let lastEvent = 0;
+
+function eventTime() {
+    lastEvent = Math.max(Date.now(), lastEvent + 1);
+    return lastEvent;
+}
+
+// When each tab was last the active one, see lastUsed().
+const tabUse = { started: Date.now(), activeAt: new Map() };
 
 browser.tabs.onActivated.addListener(({ tabId, previousTabId }) => {
-    const now = Date.now();
-    activeAt.set(tabId, now);
-    if (previousTabId !== undefined) activeAt.set(previousTabId, now);
+    const now = eventTime();
+    tabUse.activeAt.set(tabId, now);
+    if (previousTabId !== undefined) tabUse.activeAt.set(previousTabId, now);
 });
-browser.tabs.onRemoved.addListener(tabId => activeAt.delete(tabId));
+browser.tabs.onRemoved.addListener(tabId => tabUse.activeAt.delete(tabId));
 
-function lastUsed(tab) {
-    return activeAt.get(tab.id) ?? (tab.lastAccessed < started ? tab.lastAccessed : 0);
+function usedLast(tabs) {
+    return tabs.reduce((last, t) => (lastUsed(t, tabUse) > lastUsed(last, tabUse) ? t : last));
 }
 
 // When each window last got the focus. Firefox does not tell: it says about the
 // current tab of every window that it is in use right now.
 const focusedAt = new Map();
 
-browser.windows.onFocusChanged.addListener(windowId => focusedAt.set(windowId, Date.now()));
+browser.windows.onFocusChanged.addListener(windowId => focusedAt.set(windowId, eventTime()));
 browser.windows.onRemoved.addListener(windowId => focusedAt.delete(windowId));
 
 // ─── Tabs and groups ──────────────────────────────────────────────────────────
+//
+// Firefox takes a while to list all tabs of a window that has hundreds, but not
+// to find the active one, the groups, or the tabs of one group. So ask for all
+// of them only where they matter.
 
 // The active tab plus any others the user has Ctrl+clicked in the tab strip.
 // Firefox View counts as a tab, a hidden one, but has no place in a group.
@@ -80,64 +85,18 @@ async function activeTab(windowId) {
 }
 
 async function groupWithTabs(groupId) {
-    const group = await browser.tabGroups.get(groupId);
-    const windowTabs = await browser.tabs.query({ windowId: group.windowId });
-    windowTabs.sort((a, b) => a.index - b.index);
-    return { group, windowTabs, tabs: windowTabs.filter(t => t.groupId === groupId) };
+    const [group, tabs] = await Promise.all([browser.tabGroups.get(groupId), browser.tabs.query({ groupId })]);
+    return { group, tabs };
 }
 
-function usedLast(tabs) {
-    return tabs.reduce((last, t) => (lastUsed(t) > lastUsed(last) ? t : last));
-}
-
-// Two tabs next to each other on the screen, which Firefox has since 149.
-function shareSplitView(a, b) {
-    return a.splitViewId >= 0 && a.splitViewId === b.splitViewId;
-}
-
-// Of the tabs of a window, those that nobody would miss right now: not on the
-// screen, playing sound or in a call.
-function unloadable(tabs) {
-    const onScreen = t => tabs.some(other => other.active && (other === t || shareSplitView(other, t)));
-    const inCall = t => Object.values(t.sharingState ?? {}).some(Boolean);
-    return tabs.filter(t => !t.discarded && !onScreen(t) && !t.audible && !inCall(t));
-}
-
-// Groups of a window in tab strip order, with their number of tabs, how many
-// of those could be unloaded, and when one was last used.
-async function listGroups(windowId) {
-    const [groups, tabs] = await Promise.all([
-        browser.tabGroups.query({ windowId }),
-        browser.tabs.query({ windowId }),
-    ]);
-    const byId = new Map(groups.map(g => [g.id, {
-        id: g.id,
-        title: g.title,
-        color: g.color,
-        collapsed: g.collapsed,
-        tabCount: 0,
-        unloadableCount: 0,
-        index: Infinity,
-        usedAt: 0,
-    }]));
-    for (const tab of tabs) {
-        const group = byId.get(tab.groupId);
-        if (group) {
-            group.tabCount++;
-            group.index = Math.min(group.index, tab.index);
-            group.usedAt = Math.max(group.usedAt, lastUsed(tab));
-        }
-    }
-    for (const tab of unloadable(tabs)) {
-        const group = byId.get(tab.groupId);
-        if (group) group.unloadableCount++;
-    }
-    return [...byId.values()].sort((a, b) => a.index - b.index);
+// The groups of a window in tab strip order, which is how Firefox lists them.
+function groupsOf(windowId) {
+    return browser.tabGroups.query({ windowId });
 }
 
 // The group at a place, counted from the left. Undefined when there are fewer.
 async function groupAt(windowId, position) {
-    const groups = await listGroups(windowId);
+    const groups = await groupsOf(windowId);
     return position === 'last' ? groups.at(-1) : groups[position - 1];
 }
 
@@ -164,7 +123,8 @@ async function goToGroup(groupId, { expand }) {
 // place is a tab, a split view or a whole group. Hidden tabs do not count: a
 // group that moves past one seems not to move at all.
 async function placesFor(groupId) {
-    const { tabs, windowTabs } = await groupWithTabs(groupId);
+    const { group, tabs } = await groupWithTabs(groupId);
+    const windowTabs = await browser.tabs.query({ windowId: group.windowId });
     const others = windowTabs.filter(t => t.groupId !== groupId);
     const here = others.filter(t => t.index < tabs[0].index).length;
     const isPlace = t => !t.hidden && !t.pinned;
@@ -191,12 +151,8 @@ async function windowsFor(groupId) {
     const all = await browser.windows.getAll({ windowTypes: ['normal'] });
     const windows = await Promise.all(all.filter(w => w.id !== group.windowId && w.incognito === incognito)
         .map(async ({ id }) => {
-            const [tabs, groups] = await Promise.all([browser.tabs.query({ windowId: id }), listGroups(id)]);
-            return {
-                id,
-                groups,
-                tabCount: tabs.filter(t => !t.hidden).length,
-            };
+            const [shown, groups] = await Promise.all([browser.tabs.query({ windowId: id, hidden: false }), groupsOf(id)]);
+            return { id, groups, tabCount: shown.length };
         }));
     const usedAt = w => focusedAt.get(w.id) ?? 0;
     return windows.sort((a, b) => usedAt(b) - usedAt(a));
@@ -204,12 +160,18 @@ async function windowsFor(groupId) {
 
 // For actions that depend on where the last one left off. They run one at a
 // time: two quick presses would otherwise both find the tabs as they were
-// before the first, and count as one.
+// before the first, and count as one. A key held down can repeat faster than
+// Firefox keeps up, so the line has an end: whatever is in it still runs after
+// the key is up.
+const LONGEST_LINE = 5;
 let lastInLine = Promise.resolve();
+let inLine = 0;
 
 function inTurn(action) {
     return step => {
-        const done = lastInLine.then(() => action(step));
+        if (inLine >= LONGEST_LINE) return lastInLine;
+        inLine++;
+        const done = lastInLine.then(() => action(step)).finally(() => { inLine--; });
         lastInLine = done.catch(() => {});
         return done;
     };
@@ -234,9 +196,10 @@ const actions = {
     },
 
     async close({ groupId }) {
-        const { group: { windowId }, tabs, windowTabs } = await groupWithTabs(groupId);
+        const { group: { windowId }, tabs } = await groupWithTabs(groupId);
+        const windowTabs = await browser.tabs.query({ windowId });
         const ids = tabs.map(t => t.id);
-        const tabsLeft = async () => (await groupWithTabs(groupId).catch(() => ({ tabs: [] }))).tabs.length;
+        const tabsLeft = async () => (await browser.tabs.query({ groupId })).length;
 
         // Closing the last tab of a window closes the window as well. Firefox's
         // own Delete Group leaves a new tab behind instead, so do the same.
@@ -350,19 +313,25 @@ const actions = {
     // and shows only the tab arrived at: going through the groups should not
     // leave them all expanded.
     step: inTurn(async ({ windowId, by }) => {
-        const current = await activeTab(windowId);
-        const groups = (await listGroups(windowId)).filter(g => g.id !== current.groupId);
-        if (by < 0) groups.reverse();
-        const next = groups.find(g => (g.index - current.index) * by > 0) ?? groups[0];
-        if (next) await goToGroup(next.id, { expand: false });
+        const [current, groups] = await Promise.all([activeTab(windowId), groupsOf(windowId)]);
+        let next = groups.findIndex(g => g.id === current.groupId) + by;
+        if (current.groupId === NO_GROUP) {
+            // Between two groups, or outside of them all.
+            const tabs = await browser.tabs.query({ windowId });
+            const before = new Set(tabs.filter(t => t.index < current.index).map(t => t.groupId));
+            before.delete(NO_GROUP);
+            next = by > 0 ? before.size : before.size - 1;
+        }
+        const group = groups.at(next % groups.length);
+        if (group && group.id !== current.groupId) await goToGroup(group.id, { expand: false });
     }),
 
     // The next or previous tab of the same group, around its ends. Outside the
     // groups, of the tabs that are in none.
     stepTab: inTurn(async ({ windowId, by }) => {
-        const current = await activeTab(windowId);
-        const tabs = await browser.tabs.query({ windowId });
-        const same = tabs.filter(t => t.groupId === current.groupId && (t.active || !t.hidden));
+        const { groupId } = await activeTab(windowId);
+        const tabs = await browser.tabs.query({ windowId, groupId });
+        const same = tabs.filter(t => t.active || !t.hidden);
         const next = same.at((same.findIndex(t => t.active) + by) % same.length);
         if (!next.active) await browser.tabs.update(next.id, { active: true });
     }),
@@ -449,63 +418,56 @@ function openPopup(view, windowId) {
     // After two quick presses, the popup of the first one is still on its way
     // and will pick up the view of the second.
     const onItsWay = isPending() && pendingView.windowId === windowId;
-    pendingView = { ...view, windowId, time: Date.now() };
-    browser.browserAction.openPopup({ windowId }).catch(error => {
-        if (popupsIn(windowId).length) {
-            // Firefox opens no popup while another one is open. When that is
-            // the Groupies popup, it switches to the new view instead.
-            browser.runtime.sendMessage({ type: 'new-view', windowId }).catch(() => {});
-            return;
-        }
-        if (onItsWay) return;
-        pendingView = null;
+    const wanted = { ...view, windowId, time: Date.now() };
+    pendingView = wanted;
+    browser.browserAction.openPopup({ windowId }).catch(async error => {
+        // Firefox opens no popup while another one is open. When that is the
+        // Groupies popup, it switches to the new view instead.
+        if (await tellPopup('new-view', windowId) || onItsWay) return;
+        if (pendingView === wanted) pendingView = null;
         console.error('Groupies: could not open the popup.', error);
     });
 }
 
-// For the popup, which calls it directly: a message would take too long.
-function menuIsNext() {
-    return !isPending();
-}
-
+// The popup and the background page call each other directly, as messages would
+// take too long. In a private window they are out of each other's reach, and
+// messages have to do.
 function popupsIn(windowId) {
     return browser.extension.getViews({ type: 'popup', windowId });
 }
 
-function takePendingView(windowId) {
-    const view = isPending() && pendingView.windowId === windowId ? pendingView : null;
+// Resolves to true when the popup is open in that window.
+function tellPopup(type, windowId) {
+    return browser.runtime.sendMessage({ type, windowId }).catch(() => false);
+}
+
+// A popup left open would show the groups as they were before.
+function closePopup({ windowId, incognito }) {
+    for (const popup of popupsIn(windowId)) popup.close();
+    if (incognito) tellPopup('close', windowId);
+}
+
+// The view that is waiting for a popup, if it is for this one: the window object
+// of the popup, or in a message, the id of the browser window it is in.
+function takeView(popup) {
+    if (!isPending()) return null;
+    const { windowId } = pendingView;
+    if (popup !== windowId && !popupsIn(windowId).includes(popup)) return null;
+    const view = pendingView;
     pendingView = null;
     return view;
 }
 
-async function popupContext(windowId, view) {
-    view = { ...view };
-    if (view.created) {
-        // The group behind a 'name' view may still be on its way.
-        view.groupId = await view.created;
-        delete view.created;
+// What a popup needs to know when it opens. Called like takeView().
+function popupOpened(popup) {
+    const view = takeView(popup);
+    // The menu's own shortcut is handled by Firefox and never reaches
+    // onCommand, so this is the only place to confirm it.
+    if (!view && verifying) {
+        browser.tabs.query({ active: true, lastFocusedWindow: true })
+            .then(([tab]) => verified('_execute_browser_action', tab));
     }
-    const [tabs, groups] = await Promise.all([browser.tabs.query({ windowId, hidden: false }), listGroups(windowId)]);
-    const selected = tabs.filter(t => t.highlighted);
-    const groupId = selected.find(t => t.active)?.groupId ?? NO_GROUP;
-    if (view.mode === 'place' && view.groupId !== undefined) {
-        view.places = await placesFor(view.groupId);
-        view.windows = await windowsFor(view.groupId);
-        // Not for a group that has its window for itself.
-        view.newWindow = tabs.some(t => t.groupId !== view.groupId);
-    }
-    return {
-        windowId,
-        view,
-        groups,
-        groupId,
-        // Other tabs in the same group, or outside the groups like this one.
-        siblingCount: tabs.filter(t => t.groupId === groupId && !t.active).length,
-        selectedCount: selected.length,
-        selectedInGroup: selected.every(t => t.groupId === groupId),
-        groupedCount: selected.filter(t => t.groupId !== NO_GROUP).length,
-        askName: settings.askName,
-    };
+    return { view, tabUse, askName: settings.askName };
 }
 
 // A command chosen from the popup menu. Same as the shortcut, except that a
@@ -620,32 +582,36 @@ browser.commands.onCommand.addListener((command, tab) => {
     });
 
     if (step.action === 'create' && settings.askName) {
-        openPopup({ mode: 'name', created: done }, tab.windowId);
+        openPopup({ mode: 'name', groupId: done }, tab.windowId);
     } else {
-        // A popup left open would show the groups as they were before.
-        for (const popup of popupsIn(tab.windowId)) popup.close();
+        closePopup(tab);
     }
 });
 
-browser.runtime.onMessage.addListener(message => {
+// The id of a group that was just created may still be on its way, and cannot
+// be sent before it is there.
+async function sendable(view) {
+    return view && { ...view, groupId: await view.groupId };
+}
+
+async function answer(message) {
     switch (message.type) {
         case 'popup-opened': {
-            const view = takePendingView(message.windowId);
-            // The menu's own shortcut is handled by Firefox and never reaches
-            // onCommand, so this is the only place to confirm it.
-            if (!view) activeTab(message.windowId).then(tab => verified('_execute_browser_action', tab));
-            return popupContext(message.windowId, view ?? { mode: 'menu' });
+            const told = popupOpened(message.windowId);
+            return { ...told, view: await sendable(told.view) };
         }
-        case 'take-view': {
-            const view = takePendingView(message.windowId);
-            return view ? popupContext(message.windowId, view) : Promise.resolve(null);
+        case 'take-view':
+            return sendable(takeView(message.windowId));
+        case 'destinations': {
+            const [places, windows] = await Promise.all([placesFor(message.groupId), windowsFor(message.groupId)]);
+            return { places, windows };
         }
-        case 'context':
-            return popupContext(message.windowId, message.view);
         case 'command':
             return commandFromMenu(message.command, message.windowId);
         case 'action':
-            return runAction(message.step).then(result => result ?? null);
+            return runAction(message.step);
     }
-    return undefined;
-});
+    throw new Error(`Unknown message "${message.type}"`);
+}
+
+browser.runtime.onMessage.addListener(answer);

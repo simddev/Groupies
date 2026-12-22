@@ -6,6 +6,7 @@ import os
 import shutil
 import socket
 import subprocess
+import sys
 import tempfile
 import time
 
@@ -43,6 +44,9 @@ class Browser:
         args = [binary, '--marionette', '--no-remote', '--profile', self.profile]
         if headless:
             args.insert(1, '--headless')
+        if sys.platform == 'win32':
+            # Or this process would only start another one and exit.
+            args.append('--wait-for-browser')
         self.log = open(os.path.join(self.profile, 'browser.log'), 'w')
         env = dict(os.environ, MOZ_REMOTE_ALLOW_SYSTEM_ACCESS='1')
         self.proc = subprocess.Popen(args, stdout=self.log, stderr=subprocess.STDOUT, env=env)

@@ -292,12 +292,16 @@ port.onMessage.addListener(message => {
     clearTimeout(testing.timer);
     testing = null;
     // A click on the toolbar button opens the menu as well.
-    setStatus(message.command, message.command === '_execute_browser_action' ? 'The menu opened.' : 'Works.', 'ok');
+    const works = message.command === '_execute_browser_action' ? 'The menu opened.' : 'Works.';
+    // On macOS, Option types a character wherever there is a cursor.
+    const types = os === 'mac' && /^Alt\+(Shift\+)?([A-Z0-9]|Comma|Period|Space)$/.test(currentShortcut(message.command));
+    setStatus(message.command, types ? `${works} In a text field, ⌥ types a character instead.` : works, 'ok');
 });
 
 // ─── Page ─────────────────────────────────────────────────────────────────────
 
 async function init() {
+    document.getElementById('version').textContent = `Groupies ${browser.runtime.getManifest().version}`;
     os = await platform;
     defaults = await defaultShortcuts();
     if (os === 'mac') {

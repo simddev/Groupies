@@ -7,6 +7,41 @@ const ext = WebExtensionPolicy.getByID('groupies@localhost').extension;
 const SessionStore = win.SessionStore;
 const sleep = ms => new Promise(r => win.setTimeout(r, ms));
 
+// The tests are written with the keys of Windows and Linux. On macOS, Groupies
+// has Control+Command in place of Alt+Shift and Control in place of Ctrl, with
+// three exceptions. The helpers press those and read them back as the others.
+const ON_MAC = Services.appinfo.OS === 'Darwin';
+const MAC_EXCEPTIONS = [
+  ['Alt+Shift+Insert', 'MacCtrl+Command+O'],
+  ['Alt+Shift+Delete', 'MacCtrl+Command+U'],
+  ['Alt+Shift+End', 'MacCtrl+Shift+9'],
+];
+
+function toMac(keys) {
+  return MAC_EXCEPTIONS.find(([pc]) => pc === keys)?.[1]
+    ?? keys.replace('Alt+Shift+', 'MacCtrl+Command+').replace(/^Ctrl\+/, 'MacCtrl+');
+}
+
+function fromMac(keys) {
+  return MAC_EXCEPTIONS.find(([, mac]) => mac === keys)?.[0]
+    ?? keys.replace('MacCtrl+Command+', 'Alt+Shift+').replace('MacCtrl+', 'Ctrl+');
+}
+
+// The same in a text that the popup or the settings page shows on macOS, like
+// ⌃⌘N, or ⌃ ⌘ N where each key has its own box.
+const MAC_NAMES = { '⌃': 'MacCtrl', '⌥': 'Alt', '⇧': 'Shift', '⌘': 'Command', '↑': 'Up', '↓': 'Down', '←': 'Left', '→': 'Right', '⇞': 'PageUp', '⇟': 'PageDown', '⌦': 'Delete' };
+
+function readKeys(value) {
+  if (!ON_MAC || value == null) return value;
+  if (Array.isArray(value)) return value.map(readKeys);
+  if (typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, readKeys(v)]));
+  if (typeof value !== 'string') return value;
+  return value.replace(/([⌃⌥⇧⌘] ?){1,2}([↑↓←→⇞⇟⌦]|\w)(?!\w)/gu, text => {
+    const keys = fromMac([...text.replaceAll(' ', '')].map(k => MAC_NAMES[k] ?? k).join('+'));
+    return text.includes(' ') ? keys.replaceAll('+', ' ') : keys;
+  });
+}
+
 async function until(check, what, ms = 5000) {
   const start = Date.now();
   while (Date.now() - start < ms) {
@@ -49,8 +84,10 @@ async function startClean() {
   }
 }
 
+// The default of a command here, as Firefox has it.
 function manifestKey(name) {
-  return ext.manifest.commands[name].suggested_key.default;
+  const keys = ext.manifest.commands[name].suggested_key;
+  return ON_MAC ? keys.mac : keys.default;
 }
 
 // The tabs that are not loaded.
@@ -199,15 +236,15 @@ function popupRequest(name, reply, data, timeout = 0) {
   return timeout ? Promise.race([answer, sleep(timeout).then(() => null)]) : answer;
 }
 
-function popupState() {
-  return popupRequest('test:dump', 'test:dumped');
+async function popupState(timeout) {
+  return readKeys(await popupRequest('test:dump', 'test:dumped', null, timeout));
 }
 
 // The frame script moves with the page when Firefox swaps browsers, so ask
 // the page whether it already has one rather than marking the element. A
 // second copy would type every key twice.
 async function scriptPopup() {
-  if (await popupRequest('test:dump', 'test:dumped', null, 300)) return;
+  if (await popupState(300)) return;
   popupBrowser().messageManager.loadFrameScript('data:,' + encodeURIComponent(POPUP_FRAME_SCRIPT), false);
 }
 
@@ -219,7 +256,7 @@ async function waitForPopup(ready = s => s.list || s.message || s.nameForm) {
   const start = Date.now();
   let state;
   while (Date.now() - start < 5000) {
-    state = await popupRequest('test:dump', 'test:dumped', null, 500);
+    state = await popupState(500);
     if (state && ready(state)) break;
     await sleep(25);
   }
@@ -284,7 +321,7 @@ async function popupLoaded() {
   while (!state?.loaded) {
     if (Date.now() - start > 3000) throw new Error('the popup never loaded');
     await sleep(2);
-    state = await popupRequest('test:dump', 'test:dumped', null, 500);
+    state = await popupState(500);
   }
   return state;
 }
@@ -292,7 +329,7 @@ async function popupLoaded() {
 // The menu, from a click on the toolbar button.
 async function openMenu() {
   const { ExtensionParent } = ChromeUtils.importESModule('resource://gre/modules/ExtensionParent.sys.mjs');
-  ExtensionParent.apiManager.global.browserActionFor(ext).triggerAction(win);
+  ExtensionParent.apiManager.global.browserActionFor(ext).triggerAction(popupWindow);
   return waitForPopup(s => s.title === 'Groupies');
 }
 
@@ -455,9 +492,9 @@ const NAMED = {
   Enter: 13, Escape: 27, Tab: 9, Backspace: 8, Insert: 45, Delete: 46,
   Home: 36, End: 35, PageUp: 33, PageDown: 34,
   ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40,
-  Shift: 16, Control: 17, Alt: 18,
+  Shift: 16, Control: 17, Alt: 18, Meta: 224,
 };
-const CODES = { Shift: 'ShiftLeft', Control: 'ControlLeft', Alt: 'AltLeft' };
+const CODES = { Shift: 'ShiftLeft', Control: 'ControlLeft', Alt: 'AltLeft', Meta: 'MetaLeft' };
 // What the digit keys type with Shift held, on a US keyboard.
 const SHIFTED_DIGITS = ')!@#$%^&*(';
 
@@ -483,9 +520,9 @@ function press(key, modifiers = []) {
 
 // The keys of a shortcut string, e.g. "Alt+Shift+N" or "Alt+Shift+Up".
 function keysOf(s) {
-  const parts = s.split('+');
+  const parts = (ON_MAC ? toMac(s) : s).split('+');
   const key = parts.pop();
-  const mods = parts.map(p => ({ Ctrl: 'Control', Alt: 'Alt', Shift: 'Shift' }[p]));
+  const mods = parts.map(p => ({ Ctrl: 'Control', MacCtrl: 'Control', Command: 'Meta', Alt: 'Alt', Shift: 'Shift' }[p]));
   const arrow = { Up: 'ArrowUp', Down: 'ArrowDown', Left: 'ArrowLeft', Right: 'ArrowRight' }[key];
   if (arrow) return [arrow, mods];
   if (key in NAMED) return [key, mods];
@@ -535,7 +572,8 @@ addMessageListener('opt:dump', () => {
     box: r.parentElement.id,
   }));
   const checks = Object.fromEntries([...content.document.querySelectorAll('[type=checkbox]')].map(c => [c.id, c.checked]));
-  sendAsyncMessage('opt:dumped', { rows, checks });
+  const footer = [...content.document.querySelectorAll('footer > *')].map(n => [n.textContent, n.getAttribute('href')]);
+  sendAsyncMessage('opt:dumped', { rows, checks, footer });
 });
 addMessageListener('opt:click', ({ data }) => {
   const el = content.document.querySelectorAll(data.selector)[data.index];
@@ -576,7 +614,7 @@ async function openOptions() {
   return t;
 }
 
-const optState = () => optRequest('opt:dump', 'opt:dumped');
+const optState = async () => readKeys(await optRequest('opt:dump', 'opt:dumped'));
 const optRow = async label => (await optState()).rows.find(r => r.label.startsWith(label));
 async function optClick(selector, index) {
   const error = await optRequest('opt:click', 'opt:clicked', { selector, index });
@@ -594,6 +632,13 @@ async function optWait(label, check, what) {
   throw new Error('options: timed out waiting for ' + what + '; row is ' + JSON.stringify(row));
 }
 
-async function currentShortcut(name) {
-  return (await ext.shortcuts.allCommands()).find(c => c.name === name).shortcut;
+// The shortcuts of the commands, and changing one.
+async function currentShortcuts() {
+  const now = await WebExtensionPolicy.getByID(ext.id).extension.shortcuts.allCommands();
+  return Object.fromEntries(now.map(c => [c.name, ON_MAC ? fromMac(c.shortcut) : c.shortcut]));
+}
+
+async function setShortcut(name, keys) {
+  const { shortcuts } = WebExtensionPolicy.getByID(ext.id).extension;
+  await shortcuts.updateCommand({ name, shortcut: ON_MAC ? toMac(keys) : keys });
 }

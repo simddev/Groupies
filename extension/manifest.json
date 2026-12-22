@@ -1,8 +1,10 @@
 {
   "manifest_version": 2,
   "name": "Groupies",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Keyboard shortcuts for Firefox tab groups. Create, rename, collapse, expand, move, unload, ungroup and close groups, jump between them, and move tabs in and out of them without touching the mouse.",
+  "author": "simddev",
+  "homepage_url": "https://github.com/simddev/Groupies",
 
   "permissions": [
     "tabGroups",
@@ -38,79 +40,79 @@
 
   "commands": {
     "_execute_browser_action": {
-      "suggested_key": { "default": "Alt+Shift+G" },
+      "suggested_key": { "default": "Alt+Shift+G", "mac": "MacCtrl+Command+G" },
       "description": "Open the Groupies menu"
     },
     "new-group": {
-      "suggested_key": { "default": "Alt+Shift+N" },
+      "suggested_key": { "default": "Alt+Shift+N", "mac": "MacCtrl+Command+N" },
       "description": "Create a group from the current tab"
     },
     "new-tab": {
-      "suggested_key": { "default": "Alt+Shift+C" },
+      "suggested_key": { "default": "Alt+Shift+C", "mac": "MacCtrl+Command+C" },
       "description": "Open a new tab in the current group"
     },
     "rename-group": {
-      "suggested_key": { "default": "Alt+Shift+L" },
+      "suggested_key": { "default": "Alt+Shift+L", "mac": "MacCtrl+Command+L" },
       "description": "Rename a group or change its color"
     },
     "move-to-group": {
-      "suggested_key": { "default": "Alt+Shift+M" },
+      "suggested_key": { "default": "Alt+Shift+M", "mac": "MacCtrl+Command+M" },
       "description": "Move the current tab to a group"
     },
     "remove-from-group": {
-      "suggested_key": { "default": "Alt+Shift+R" },
+      "suggested_key": { "default": "Alt+Shift+R", "mac": "MacCtrl+Command+R" },
       "description": "Take the current tab out of its group"
     },
     "collapse-group": {
-      "suggested_key": { "default": "Alt+Shift+Up" },
+      "suggested_key": { "default": "Alt+Shift+Up", "mac": "MacCtrl+Command+Up" },
       "description": "Collapse a group"
     },
     "expand-group": {
-      "suggested_key": { "default": "Alt+Shift+Down" },
+      "suggested_key": { "default": "Alt+Shift+Down", "mac": "MacCtrl+Command+Down" },
       "description": "Expand a group"
     },
     "ungroup": {
-      "suggested_key": { "default": "Alt+Shift+K" },
+      "suggested_key": { "default": "Alt+Shift+K", "mac": "MacCtrl+Command+K" },
       "description": "Close a group but keep its tabs"
     },
     "close-group": {
-      "suggested_key": { "default": "Alt+Shift+W" },
+      "suggested_key": { "default": "Alt+Shift+W", "mac": "MacCtrl+Command+W" },
       "description": "Close a group and its tabs"
     },
     "move-group": {
-      "suggested_key": { "default": "Alt+Shift+Insert", "mac": "MacCtrl+Shift+O" },
+      "suggested_key": { "default": "Alt+Shift+Insert", "mac": "MacCtrl+Command+O" },
       "description": "Move a group, also to another window"
     },
     "move-group-left": {
-      "suggested_key": { "default": "Alt+Shift+PageUp" },
+      "suggested_key": { "default": "Alt+Shift+PageUp", "mac": "MacCtrl+Command+PageUp" },
       "description": "Move the group to the left"
     },
     "move-group-right": {
-      "suggested_key": { "default": "Alt+Shift+PageDown" },
+      "suggested_key": { "default": "Alt+Shift+PageDown", "mac": "MacCtrl+Command+PageDown" },
       "description": "Move the group to the right"
     },
     "unload-group": {
-      "suggested_key": { "default": "Alt+Shift+Delete", "mac": "MacCtrl+Shift+U" },
+      "suggested_key": { "default": "Alt+Shift+Delete", "mac": "MacCtrl+Command+U" },
       "description": "Unload a group to free memory"
     },
     "go-to-group": {
-      "suggested_key": { "default": "Alt+Shift+0" },
+      "suggested_key": { "default": "Alt+Shift+0", "mac": "MacCtrl+Command+0" },
       "description": "Go to a group"
     },
     "next-group": {
-      "suggested_key": { "default": "Alt+Shift+X" },
+      "suggested_key": { "default": "Alt+Shift+X", "mac": "MacCtrl+Command+X" },
       "description": "Go to the next group"
     },
     "previous-group": {
-      "suggested_key": { "default": "Alt+Shift+Z" },
+      "suggested_key": { "default": "Alt+Shift+Z", "mac": "MacCtrl+Command+Z" },
       "description": "Go to the previous group"
     },
     "next-tab": {
-      "suggested_key": { "default": "Alt+Shift+Right", "mac": "Alt+PageDown" },
+      "suggested_key": { "default": "Alt+Shift+Right", "mac": "MacCtrl+Command+Right" },
       "description": "Go to the next tab in the group"
     },
     "previous-tab": {
-      "suggested_key": { "default": "Alt+Shift+Left", "mac": "Alt+PageUp" },
+      "suggested_key": { "default": "Alt+Shift+Left", "mac": "MacCtrl+Command+Left" },
       "description": "Go to the previous tab in the group"
     },
     "group-1": {
@@ -150,39 +152,39 @@
       "description": "Go to the last group"
     },
     "toggle-group-1": {
-      "suggested_key": { "default": "Alt+Shift+1" },
+      "suggested_key": { "default": "Alt+Shift+1", "mac": "MacCtrl+Command+1" },
       "description": "Collapse or expand group 1"
     },
     "toggle-group-2": {
-      "suggested_key": { "default": "Alt+Shift+2" },
+      "suggested_key": { "default": "Alt+Shift+2", "mac": "MacCtrl+Command+2" },
       "description": "Collapse or expand group 2"
     },
     "toggle-group-3": {
-      "suggested_key": { "default": "Alt+Shift+3" },
+      "suggested_key": { "default": "Alt+Shift+3", "mac": "MacCtrl+Command+3" },
       "description": "Collapse or expand group 3"
     },
     "toggle-group-4": {
-      "suggested_key": { "default": "Alt+Shift+4" },
+      "suggested_key": { "default": "Alt+Shift+4", "mac": "MacCtrl+Command+4" },
       "description": "Collapse or expand group 4"
     },
     "toggle-group-5": {
-      "suggested_key": { "default": "Alt+Shift+5" },
+      "suggested_key": { "default": "Alt+Shift+5", "mac": "MacCtrl+Command+5" },
       "description": "Collapse or expand group 5"
     },
     "toggle-group-6": {
-      "suggested_key": { "default": "Alt+Shift+6" },
+      "suggested_key": { "default": "Alt+Shift+6", "mac": "MacCtrl+Command+6" },
       "description": "Collapse or expand group 6"
     },
     "toggle-group-7": {
-      "suggested_key": { "default": "Alt+Shift+7" },
+      "suggested_key": { "default": "Alt+Shift+7", "mac": "MacCtrl+Command+7" },
       "description": "Collapse or expand group 7"
     },
     "toggle-group-8": {
-      "suggested_key": { "default": "Alt+Shift+8" },
+      "suggested_key": { "default": "Alt+Shift+8", "mac": "MacCtrl+Command+8" },
       "description": "Collapse or expand group 8"
     },
     "toggle-last-group": {
-      "suggested_key": { "default": "Alt+Shift+9" },
+      "suggested_key": { "default": "Alt+Shift+9", "mac": "MacCtrl+Command+9" },
       "description": "Collapse or expand the last group"
     }
   },

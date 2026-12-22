@@ -70,7 +70,7 @@ const input = $('input');
 
 let os = 'linux';
 let commands = new Map();  // name -> { description, shortcut }
-let ctx = null;      // what the background reported about this window
+let ctx = null;      // the view and what it shows, see describe()
 let items = [];      // entries of the visible list
 let nodes = [];      // and their elements
 let selected = -1;   // index into both
@@ -85,11 +85,15 @@ let busy = false;
 let loading = true;
 let enterWhileLoading = false;
 
+// What only the background knows: the view that a shortcut asked for, and when
+// tabs were last used. In a private window, and while Groupies is starting, a
+// message has to do.
+const background = browser.extension.getBackgroundPage();
+let told = background?.popupOpened?.(window);
+
 // Firefox opens the popup as big as its page is by then. The menu is far
-// bigger than the other views, so it takes its size before anything else. When
-// the background page is out of reach, as it is in a private window, or still
-// starting, the popup grows instead.
-if (browser.extension.getBackgroundPage()?.menuIsNext?.()) document.body.classList.add('menu');
+// bigger than the other views, so it takes its size before anything else.
+if (told && !told.view) document.body.classList.add('menu');
 
 function send(message) {
     return browser.runtime.sendMessage(message);
@@ -123,11 +127,12 @@ function keycaps(shortcut) {
 async function init() {
     input.focus();
     try {
-        const [win, all] = await Promise.all([browser.windows.getCurrent(), browser.commands.getAll()]);
+        // All at once: each trip to Firefox takes a moment while it opens the popup.
+        const [seen, all] = await Promise.all([look(), browser.commands.getAll()]);
         os = await platform;
         commands = new Map(all.map(command => [command.name, command]));
-        ctx = await send({ type: 'popup-opened', windowId: win.id });
-        await show();
+        told ??= await send({ type: 'popup-opened', windowId: seen.windowId });
+        await show(told.view ?? { mode: 'menu' }, seen);
     } catch (error) {
         showError(error);
     }
@@ -141,31 +146,67 @@ async function init() {
 // The next view, after something was chosen in this one.
 async function load(view) {
     input.value = '';
-    ctx = await send({ type: 'context', windowId: ctx.windowId, view });
-    await show();
+    await show(view, await look());
 }
 
 // A shortcut pressed while this popup is open: Firefox opens no second popup,
 // so this one shows what the shortcut asked for.
-async function takeNewView(windowId) {
-    if (ctx?.windowId !== windowId) return;
+async function takeNewView() {
     try {
-        const next = await send({ type: 'take-view', windowId });
-        if (!next) return;
-        ctx = next;
-        input.value = '';
-        await show();
+        const view = background ? background.takeView(window) : await send({ type: 'take-view', windowId: ctx.windowId });
+        if (view) await load(view);
     } catch (error) {
         showError(error);
     }
 }
 
-function show() {
-    const { mode, groupId } = ctx.view;
-    if (mode === 'menu') return showMenu();
-    if (groupId === undefined) return showPicker(mode);
-    if (mode === 'place') return showPlaces();
-    return showName(groupId, mode === 'rename');
+async function show(view, seen) {
+    const { mode } = view;
+    // The group that a shortcut has just created may still be on its way.
+    const groupId = await view.groupId;
+    ctx = describe(seen);
+    if (mode === 'menu') showMenu();
+    else if (groupId === undefined) showPicker(mode);
+    else if (mode === 'place') showPlaces(groupId, await send({ type: 'destinations', groupId }));
+    else await showName(groupId, mode === 'rename');
+}
+
+// The window with all of its tabs, and the groups of every window.
+async function look() {
+    const [tabs, groups] = await Promise.all([browser.tabs.query({ currentWindow: true }), browser.tabGroups.query({})]);
+    return { windowId: tabs[0].windowId, tabs, groups };
+}
+
+// What the views show of that: the groups of the window in tab strip order, and
+// what there is to do for them and the selected tabs.
+function describe({ windowId, tabs, groups }) {
+    const byId = new Map(groups.filter(g => g.windowId === windowId)
+        .map(g => [g.id, { ...g, tabCount: 0, unloadableCount: 0, index: Infinity, usedAt: 0 }]));
+    for (const tab of tabs) {
+        const group = byId.get(tab.groupId);
+        if (!group) continue;
+        group.tabCount++;
+        group.index = Math.min(group.index, tab.index);
+        group.usedAt = Math.max(group.usedAt, lastUsed(tab, told.tabUse));
+    }
+    for (const { groupId } of unloadable(tabs)) {
+        if (byId.has(groupId)) byId.get(groupId).unloadableCount++;
+    }
+
+    const shown = tabs.filter(t => !t.hidden);
+    const chosen = shown.filter(t => t.highlighted);
+    const groupId = chosen.find(t => t.active)?.groupId ?? NO_GROUP;
+    return {
+        windowId,
+        groups: [...byId.values()].sort((a, b) => a.index - b.index),
+        groupId,
+        tabs: shown,
+        // Other tabs in the same group, or outside the groups like this one.
+        siblingCount: shown.filter(t => t.groupId === groupId && !t.active).length,
+        selectedCount: chosen.length,
+        selectedInGroup: chosen.every(t => t.groupId === groupId),
+        groupedCount: chosen.filter(t => t.groupId !== NO_GROUP).length,
+    };
 }
 
 // Clears the view, except for the input box: each view decides about that
@@ -214,13 +255,15 @@ function showMenu() {
     showGroups();
     showInput('Find an action or a group', fillMenu);
     showHint(['↑ ↓ ← →', 'move'], ['Enter', 'run'], ['Esc', 'close']);
-    // The popup keeps its height while the list shrinks to what was typed.
     renderList(menuColumns());
-    document.body.style.setProperty('--list-height', `${$('list').offsetHeight}px`);
     if (input.value) fillMenu();
 }
 
 function fillMenu() {
+    // The popup keeps its height while the list shrinks to what was typed.
+    const { style } = document.body;
+    if (!style.getPropertyValue('--list-height')) style.setProperty('--list-height', `${$('list').offsetHeight}px`);
+
     if (!input.value.trim()) {
         renderList(menuColumns());
         return;
@@ -510,16 +553,16 @@ async function newGroup(title) {
         type: 'action',
         step: { action: 'create', windowId: ctx.windowId, title },
     });
-    if (title || !ctx.askName) window.close();
+    if (title || !told.askName) window.close();
     else await load({ mode: 'name', groupId });
 }
 
 // ─── Moving a group ───────────────────────────────────────────────────────────
 
-function showPlaces() {
-    const { groups, view: { groupId, places, windows, newWindow } } = ctx;
+function showPlaces(groupId, { places, windows }) {
+    const group = ctx.groups.find(g => g.id === groupId);
     reset('picker', 'Move the group ');
-    $('title').append(groupChip(groups.find(g => g.id === groupId)));
+    $('title').append(groupChip(group));
 
     const windowItem = (iconName, label, target) => ({
         icon: iconName,
@@ -533,7 +576,8 @@ function showPlaces() {
         content: w.groups.length ? ['Window with ', ...w.groups.map(g => groupChip(g))] : null,
         meta: tabCount(w),
     }));
-    if (newWindow) toWindow.push(windowItem('new-window', 'New window'));
+    // Not for a group that has its window for itself.
+    if (ctx.tabs.some(t => t.groupId !== groupId)) toWindow.push(windowItem('new-window', 'New window'));
 
     const inWindow = Object.entries(PLACES)
         // With a single place on one side, its start or end is the same.
@@ -570,7 +614,7 @@ function showPlaces() {
 let original = null;
 
 async function showName(groupId, renaming) {
-    const { title, color } = await browser.tabGroups.get(groupId);
+    const { title, color } = ctx.groups.find(g => g.id === groupId) ?? await browser.tabGroups.get(groupId);
     if (renaming && original?.groupId !== groupId) original = { groupId, title, color };
     reset('form', renaming ? 'Rename the group' : 'Name the new group');
     const update = props => browser.tabGroups.update(groupId, props).catch(showError);
@@ -794,7 +838,7 @@ function enter() {
     else onEnter?.();
 }
 
-async function escape() {
+async function leave() {
     await onEscape?.();
     window.close();
 }
@@ -812,7 +856,7 @@ document.addEventListener('keydown', e => {
     keepInputFocused();
     if (e.key === 'Escape') {
         e.preventDefault();
-        escape();
+        leave();
         return;
     }
     if (e.key === 'Enter') {
@@ -840,6 +884,13 @@ document.addEventListener('keydown', e => {
 
 const ready = init();
 
+// From the background, for the popup of one window.
 browser.runtime.onMessage.addListener(message => {
-    if (message.type === 'new-view') ready.then(() => takeNewView(message.windowId));
+    if (message.type !== 'new-view' && message.type !== 'close') return undefined;
+    return ready.then(async () => {
+        if (ctx?.windowId !== message.windowId) return false;
+        if (message.type === 'close') window.close();
+        else await takeNewView();
+        return true;
+    });
 });

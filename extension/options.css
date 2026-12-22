@@ -82,15 +82,16 @@ h2 {
   50% { opacity: 0.55; }
 }
 
-button.link, .reset {
+a, button.link, .reset {
   padding: 0;
   font: inherit;
   color: var(--accent);
+  text-decoration: none;
   background: none;
   border: none;
   cursor: pointer;
 }
-button.link:hover, .reset:hover { text-decoration: underline; }
+:is(a, button.link, .reset):hover { text-decoration: underline; }
 .reset { font-size: 12px; min-width: 36px; text-align: right; }
 .reset[hidden] { display: inline-block; visibility: hidden; }
 
@@ -102,3 +103,12 @@ button.link:hover, .reset:hover { text-decoration: underline; }
   cursor: pointer;
 }
 .check + .check { margin-top: 6px; }
+
+footer {
+  display: flex;
+  gap: 20px;
+  padding-top: 16px;
+  color: var(--muted);
+  border-top: 1px solid var(--line);
+}
+footer span { flex: 1; }
