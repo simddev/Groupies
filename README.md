@@ -1,4 +1,4 @@
-# Groupies
+# <img src="extension/icons/groupies.svg" alt="" width="40" align="top"> Groupies
 
 [![Firefox Add-ons](https://img.shields.io/amo/v/groupies?label=Firefox%20Add-ons)](https://addons.mozilla.org/firefox/addon/groupies/)
 

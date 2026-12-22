@@ -1,16 +1,16 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
   <title>Groupies</title>
 
-  <!-- Tab groups as Firefox draws them: a colored label, tabs, and the line
-       running underneath, in orange, violet and cyan from the palette of
-       Firefox's Nova design. All three stand out on light and dark toolbars.
-       Every edge is on an even unit, which is a whole pixel at the 16 px
-       toolbar size; odd units land on half pixels there and blur. -->
+  <!-- A tab group the way Firefox draws it in the tab strip: a colored label,
+       the tabs beside it, and a line running along underneath. The label turns
+       into the line around the same center as the round corner of the first
+       tab. Orange, violet and cyan are from the palette of Firefox's Nova
+       design, the violet a little lighter, so that all three stand out on light
+       and dark toolbars.
+       Every straight edge is on an even unit, which is a whole pixel at the
+       16 px toolbar size; odd units land on half pixels there and blur. -->
 
-  <rect x="0" y="8" width="8" height="10" rx="3" fill="#F4682C"/>
-
-  <rect x="10" y="4" width="10" height="18" rx="2.5" fill="#764EDD"/>
-  <rect x="22" y="4" width="10" height="18" rx="2.5" fill="#10A4CA"/>
-
-  <rect x="0" y="24" width="32" height="4" rx="2" fill="#F4682C"/>
+  <path d="M4 8a4 4 0 0 1 4 4v6a6 6 0 0 0 6 6h16a2 2 0 0 1 0 4H8a8 8 0 0 1-8-8v-8a4 4 0 0 1 4-4z" fill="#F4682C"/>
+  <rect x="10" y="4" width="10" height="18" rx="4" fill="#8460EA"/>
+  <rect x="22" y="4" width="10" height="18" rx="4" fill="#10A4CA"/>
 </svg>
