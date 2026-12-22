@@ -1,6 +1,7 @@
 # <img src="extension/icons/groupies.svg" alt="" width="40" align="top"> Groupies
 
 [![Firefox Add-ons](https://img.shields.io/amo/v/groupies?label=Firefox%20Add-ons)](https://addons.mozilla.org/firefox/addon/groupies/)
+[![Tests](https://github.com/simddev/Groupies/actions/workflows/tests.yml/badge.svg?branch=main&event=push)](https://github.com/simddev/Groupies/actions/workflows/tests.yml)
 
 Keyboard shortcuts for Firefox tab groups. Create, rename, collapse, expand,
 move, unload, ungroup and close groups, jump between them, open new tabs in
@@ -102,6 +103,9 @@ as a temporary add-on, then drive it over Marionette with real key presses:
 the shortcuts themselves, typing in the popup, and recording shortcuts on the
 settings page. They need Python 3.8 or newer and no other packages.
 `GROUPIES_BROWSER` picks the browser binary.
+
+GitHub runs them on Linux, Windows and macOS after every push, and also with the
+oldest Firefox that Groupies supports and with the next one, Firefox Beta.
 
 ```
 extension/              The WebExtension, installed as it is
