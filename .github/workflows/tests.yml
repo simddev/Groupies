@@ -28,7 +28,9 @@ jobs:
           # The Firefox that comes with GitHub's machines is the current one.
           - { name: Linux, runner: ubuntu-latest }
           - { name: Windows, runner: windows-latest }
-          - { name: macOS, runner: macos-latest }
+          # GitHub is often short of Macs with an Apple chip, and gives up after
+          # a while. The Intel ones start right away.
+          - { name: macOS, runner: macos-26-intel }
           - name: Oldest Firefox supported
             runner: ubuntu-latest
             firefox: https://archive.mozilla.org/pub/firefox/releases/142.0/linux-x86_64/en-US/firefox-142.0.tar.xz
