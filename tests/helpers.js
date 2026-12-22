@@ -532,6 +532,11 @@ function shortcut(s) {
   press(...keysOf(s));
 }
 
+// Ctrl+Z, or Command+Z on macOS, in the popup.
+function undo() {
+  press('z', [ON_MAC ? 'Meta' : 'Control'], popupWindow);
+}
+
 // A shortcut or key held down: after a moment it repeats, 25 times a second.
 async function hold(s) {
   const [key, mods] = keysOf(s);

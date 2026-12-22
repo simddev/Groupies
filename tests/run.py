@@ -1140,6 +1140,40 @@ def rename_the_current_group(s):
 
 
 @test
+def rename_undo_brings_the_name_and_color_back(s):
+    s.setup('A G{B*}')
+    state = s.js("const { color } = gBrowser.tabGroups[0], group = gBrowser.tabGroups[0];"
+                 "command('rename-group'); await waitForPopup(s => s.nameForm);"
+                 "await popupKeys('Oops', 'Tab', 'ArrowRight');"
+                 "await until(() => group.label === 'Oops' && group.color !== color, 'the change');"
+                 "undo(); await until(() => group.label === 'G' && group.color === color, 'the old name and color');"
+                 "const state = await popupState();"
+                 # The box is ready for another name.
+                 "await popupKeys('Better', 'Enter'); await waitForPopupClosed(); return state;")
+    assert state['input'] == 'G' and state['active'] == 'input', state
+    s.expect('A Better{B*}')
+
+
+@test
+def rename_undo_after_the_shortcut_again(s):
+    s.setup('A Work{B*}')
+    s.js("command('rename-group'); await waitForPopup(s => s.nameForm); await popupKeys('Wrk');"
+         "await until(() => gBrowser.tabGroups[0].label === 'Wrk', 'the change');"
+         "command('rename-group'); await sleep(300);"
+         "undo(); await until(() => gBrowser.tabGroups[0].label === 'Work', 'the old name');")
+
+
+@test
+def rename_escape_keeps_the_change(s):
+    # Firefox closes the popup itself, which never sees the key.
+    s.setup('A Work{B*}')
+    s.js("command('rename-group'); await waitForPopup(s => s.nameForm); await popupKeys('Play');"
+         "await until(() => gBrowser.tabGroups[0].label === 'Play', 'the change');"
+         "await popupKeys('Escape'); await waitForPopupClosed(); await sleep(300);")
+    s.expect('A Play{B*}')
+
+
+@test
 def rename_a_group_from_the_list(s):
     s.setup('A* G{B} H~{C}')
     s.js("command('rename-group'); await waitForPopup(s => s.title === 'Rename a group');"

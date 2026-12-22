@@ -75,7 +75,7 @@ let items = [];      // entries of the visible list
 let nodes = [];      // and their elements
 let selected = -1;   // index into both
 let onEnter = null;  // what Enter does when there is no list
-let onEscape = null; // what Esc does before it closes the popup
+let onUndo = null;   // what Ctrl+Z does, or Command+Z on macOS
 let busy = false;
 
 // The popup is on screen a moment before the background has said what it is
@@ -227,7 +227,7 @@ function reset(layout, title) {
     nodes = [];
     selected = -1;
     onEnter = null;
-    onEscape = null;
+    onUndo = null;
 }
 
 function showInput(placeholder, onInput) {
@@ -610,7 +610,8 @@ function showPlaces(groupId, { places, windows }) {
 // ─── Name and color ───────────────────────────────────────────────────────────
 
 // The group as it was when its form opened. The shortcut pressed again shows
-// the form again, and Esc still undoes everything.
+// the form again, and undoing still goes back to that. It takes a key of its
+// own: Firefox closes a popup on Esc without telling it about the key.
 let original = null;
 
 async function showName(groupId, renaming) {
@@ -628,10 +629,19 @@ async function showName(groupId, renaming) {
         input.select();
     }
 
-    renderSwatches(color, picked => update({ color: picked }));
+    const pick = picked => update({ color: picked });
+    renderSwatches(color, pick);
     onEnter = () => window.close();
-    if (renaming) onEscape = () => update({ title: original.title, color: original.color });
-    showHint(['Tab', 'colors'], ['Enter', 'done'], ['Esc', renaming ? 'undo' : 'close']);
+    if (renaming) {
+        onUndo = () => {
+            input.value = original.title;
+            input.focus();
+            input.select();
+            renderSwatches(original.color, pick);
+            update({ title: original.title, color: original.color });
+        };
+    }
+    showHint(['Tab', 'colors'], ['Enter', 'done'], renaming ? [formatShortcut('Ctrl+Z', os), 'undo'] : ['Esc', 'close']);
 }
 
 function renderSwatches(current, onPick) {
@@ -833,14 +843,15 @@ function withModifier(e) {
     return e.altKey || e.ctrlKey || e.metaKey;
 }
 
+// By its code, Z is the key that undoes in every keyboard layout.
+function isUndo(e) {
+    const [held, other] = os === 'mac' ? [e.metaKey, e.ctrlKey] : [e.ctrlKey, e.metaKey];
+    return e.keyCode === 90 && held && !other && !e.altKey && !e.shiftKey;
+}
+
 function enter() {
     if (!$('list').hidden) choose(selected);
     else onEnter?.();
-}
-
-async function leave() {
-    await onEscape?.();
-    window.close();
 }
 
 // Whatever is typed belongs in the input box, also when nothing has the focus.
@@ -854,9 +865,9 @@ window.addEventListener('focus', keepInputFocused);
 
 document.addEventListener('keydown', e => {
     keepInputFocused();
-    if (e.key === 'Escape') {
+    if (onUndo && isUndo(e)) {
         e.preventDefault();
-        leave();
+        onUndo();
         return;
     }
     if (e.key === 'Enter') {

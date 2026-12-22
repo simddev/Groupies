@@ -127,7 +127,7 @@ To create groups without the question, turn off **Ask for a name and color
 when creating a group** in the settings.
 
 **Alt+Shift+L** opens the same form for a group you already have. There,
-**Esc** brings back the old name and color.
+**Ctrl+Z**, or **⌘Z** on a Mac, brings back the old name and color.
 
 ### New tabs in a group
 
