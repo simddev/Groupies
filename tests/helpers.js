@@ -90,6 +90,41 @@ addMessageListener('test:click', ({ data: { selector, index, times } }) => {
   for (let i = 0; el && i < times; i++) el.click();
   sendAsyncMessage('test:clicked', !!el);
 });
+// A double click with the mouse on the entry with a label. The second click is at
+// the same place on the screen, whatever the popup shows there by then.
+addMessageListener('test:double-click', ({ data: label }) => {
+  const nodes = [...content.document.querySelectorAll('.item')];
+  const box = nodes.find(n => n.querySelector('.label').textContent === label).getBoundingClientRect();
+  const x = content.mozInnerScreenX + box.left + box.width / 2;
+  const y = content.mozInnerScreenY + box.top + box.height / 2;
+  const click = clickCount => {
+    for (const type of ['mousedown', 'mouseup']) {
+      const at = [x - content.mozInnerScreenX, y - content.mozInnerScreenY];
+      if (content.synthesizeMouseEvent) content.synthesizeMouseEvent(type, ...at, { button: 0, clickCount });
+      else content.windowUtils.sendMouseEvent(type, ...at, 0, clickCount, 0);
+    }
+  };
+  click(1);
+  content.setTimeout(() => { click(2); sendAsyncMessage('test:double-clicked'); }, 150);
+});
+// A key held down until it has repeated a few times.
+addMessageListener('test:hold', ({ data: init }) => {
+  const down = repeat => {
+    tip.beginInputTransactionForTests(content);
+    tip.keydown(new content.KeyboardEvent('', { ...init, repeat }));
+  };
+  let repeats = 0;
+  down(false);
+  content.setTimeout(function again() {
+    if (repeats++ < 5) {
+      down(true);
+      content.setTimeout(again, 40);
+    } else {
+      tip.keyup(new content.KeyboardEvent('', init));
+      sendAsyncMessage('test:held');
+    }
+  }, 400);
+});
 // The height the popup takes before it knows what is in the menu.
 addMessageListener('test:first-height', () => {
   const { classList } = content.document.body;
@@ -199,6 +234,17 @@ async function popupClick(selector, index = 0, times = 1) {
   if (found === false) throw new Error('nothing matches ' + selector + ' #' + index);
 }
 
+// Both of these are over early when the popup closes.
+async function popupDoubleClick(label) {
+  await popupRequest('test:double-click', 'test:double-clicked', label, 1000);
+  await sleep(300);
+}
+
+async function popupHold(key) {
+  await popupRequest('test:hold', 'test:held', keyInit(key), 1500);
+  await sleep(300);
+}
+
 // Waits for the first moment keys arrive in the popup: what a fast typist meets.
 async function popupFocused() {
   await until(popupHasFocus, 'the popup to get the focus');
@@ -235,6 +281,7 @@ async function waitForPopupClosed() {
 // items: [{tab, selected, pinned}] or [{group, collapsed, tabs: [...]}]
 async function setup(items) {
   closePopups();
+  command('-');  // or the same shortcut as in the last test would count as held down
   await sleep(50);
   const old = [...gBrowser.tabs];
   const groups = [];
@@ -401,16 +448,37 @@ function press(key, modifiers = []) {
   for (const m of [...modifiers].reverse()) tip.keyup(ev(m));
 }
 
-// Shortcut string, e.g. "Alt+Shift+N" or "Alt+Shift+Up", pressed as keys.
-function shortcut(s) {
+// The keys of a shortcut string, e.g. "Alt+Shift+N" or "Alt+Shift+Up".
+function keysOf(s) {
   const parts = s.split('+');
   const key = parts.pop();
   const mods = parts.map(p => ({ Ctrl: 'Control', Alt: 'Alt', Shift: 'Shift' }[p]));
   const arrow = { Up: 'ArrowUp', Down: 'ArrowDown', Left: 'ArrowLeft', Right: 'ArrowRight' }[key];
-  if (arrow) press(arrow, mods);
-  else if (key in NAMED) press(key, mods);
-  else if (/^[0-9]$/.test(key)) press(mods.includes('Shift') ? SHIFTED_DIGITS[key] : key, mods);
-  else press(mods.includes('Shift') ? key.toUpperCase() : key.toLowerCase(), mods);
+  if (arrow) return [arrow, mods];
+  if (key in NAMED) return [key, mods];
+  if (/^[0-9]$/.test(key)) return [mods.includes('Shift') ? SHIFTED_DIGITS[key] : key, mods];
+  return [mods.includes('Shift') ? key.toUpperCase() : key.toLowerCase(), mods];
+}
+
+function shortcut(s) {
+  press(...keysOf(s));
+}
+
+// The shortcut held down: after a moment the key repeats, 25 times a second.
+async function hold(s) {
+  const [key, mods] = keysOf(s);
+  if (!tip.beginInputTransactionForTests(win)) throw new Error('input transaction busy');
+  const ev = (k, repeat = false) => new win.KeyboardEvent('', { ...keyInit(k), repeat });
+  for (const m of mods) tip.keydown(ev(m));
+  tip.keydown(ev(key));
+  await sleep(600);
+  for (let i = 0; i < 5; i++) {
+    tip.keydown(ev(key, true));
+    await sleep(40);
+  }
+  tip.keyup(ev(key));
+  for (const m of mods.reverse()) tip.keyup(ev(m));
+  await sleep(300);
 }
 
 // Menus of the menu bar that are open: Alt with a letter opens the one that

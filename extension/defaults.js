@@ -13,23 +13,23 @@
 // the same keys. Printed by tests/menu_letters.py from the language packs of
 // Firefox 162.
 const MENU_LETTERS = {
-    ach: 'AGKNPUY', af: 'BEHKLSU', an: 'CEFSTUV', ar: 'JLPSU', ast: 'AEFMSV', az: 'ADFGKR',
-    be: 'AGHLPTU', bg: 'BFIKMR', br: 'ELNORSW', bs: 'BEFPST', 'ca-valencia': 'AEFNRSV',
-    ca: 'AEFNRSV', cak: 'INTY', cs: 'AHNOSVZ', cy: 'CFGHOT', da: 'BFHIRUV', de: 'ABCDHLX',
-    dsb: 'BCDHNPR', el: 'ABEGIRW', eo: 'DEHILRV', 'es-AR': 'AEHMTVY', 'es-CL': 'AEHMSTV',
-    'es-ES': 'AEMSTUV', 'es-MX': 'AEHMTVY', et: 'ABFJRTV', eu: 'EFHILMT', fa: 'HJKM', ff: 'BFHKLMT',
-    fi: 'KMNOSTY', fr: 'AEFHMNO', fur: 'CEFJSV', 'fy-NL': 'BDEHSWY', 'ga-IE': 'ACEHILU',
-    gd: 'CEFHIS', gl: 'AEFHMTV', gn: 'BEFPSTV', he: 'EFGVXZ', hr: 'BDEGPST', hsb: 'BDHNPTZ',
-    hu: 'EFKMNSZ', 'hy-AM': 'DK', ia: 'ACFIMOV', id: 'ABEMNRT', is: 'BEFHKSV', it: 'ACEFMSV',
-    ka: 'DFIRSWX', kab: 'AFIRT', kk: 'AHKNR', lij: 'ABCFIST', lt: 'AFPRTU', lv: 'DGLPRSV',
-    mk: 'BDEGST', ms: 'ABEFJP', 'nb-NO': 'BEFHRSV', nl: 'ABGHLWX', 'nn-NO': 'BEFHRSV', oc: 'AEFMSU',
-    pl: 'CEHNPWZ', 'pt-BR': 'AEFHUVX', 'pt-PT': 'EFIMTUV', rm: 'ACDMSUV', ru: 'ABCDGP', sat: 'FHT',
-    sc: 'ACGIMSV', sk: 'HNOPSUZ', sl: 'DMOPUVZ', son: 'BFGT', sq: 'FHKMNPS', sr: 'ABDIPRU',
-    'sv-SE': 'ABHORSV', szl: 'ENPSZ', tg: 'AFNRY', th: 'ADMX', tl: 'BEFST', tr: 'ADGMRYZ',
-    uk: 'ACDHJPS', uz: 'AFKRTXY', xh: 'BHIJU',
+    ach: 'AGKNPUY', af: 'BEHKLPSU', an: 'CEFPSTUV', ar: 'GJLPSU', ast: 'AEFMPSV', az: 'ADFGKPR',
+    be: 'AGHJLPTU', bg: 'BFIKMR', br: 'ELNOPRSW', bs: 'BEFPST', ca: 'AEFNPRSV',
+    'ca-valencia': 'AEFNPRSV', cak: 'INPTY', cs: 'AHNOPSVZ', cy: 'CFGHOPT', da: 'BFHIPRUV',
+    de: 'ABCDHLPX', dsb: 'BCDHNPR', el: 'ABEGIPRW', eo: 'DEHILPRV', 'es-AR': 'AEHMPTVY',
+    'es-CL': 'AEHMPSTV', 'es-ES': 'AEMPSTUV', 'es-MX': 'AEHMPTVY', et: 'ABFJPRTV', eu: 'EFHILMPT',
+    fa: 'HJKM', ff: 'BFHKLMPT', fi: 'KMNOPSTY', fr: 'AEFHMNOP', fur: 'CEFJPSV', 'fy-NL': 'BDEHPSWY',
+    'ga-IE': 'ACEHILPU', gd: 'CEFHIPS', gl: 'AEFHMPTV', gn: 'BEFPSTV', he: 'EFGPVXZ', hr: 'BDEGPST',
+    hsb: 'BDHNPTZ', hu: 'EFKMNPSZ', 'hy-AM': 'DKP', ia: 'ACFIMOPV', id: 'ABEMNPRT', is: 'BEFHKSV',
+    it: 'ACEFMPSV', ka: 'DFIPRSWX', kab: 'AFIMRT', kk: 'AGHKNR', ku: 'ABPRS', lij: 'ABCFIPST',
+    lt: 'AFPRTU', lv: 'DGLPRSV', mk: 'BDEGPST', ms: 'ABEFJP', 'nb-NO': 'BEFHPRSV', nl: 'ABGHLPWX',
+    'nn-NO': 'BEFHPRSV', oc: 'AEFMPSU', pl: 'CEHNOPWZ', 'pt-BR': 'AEFHPUVX', 'pt-PT': 'EFIMPTUV',
+    rm: 'ACDMPSUV', ru: 'ABCDGP', sat: 'FHPT', sc: 'ACGIMPSV', sk: 'HNOPRSUZ', sl: 'DMOPUVZ',
+    son: 'BFGPT', sq: 'FHKMNPS', sr: 'ABDIPRU', 'sv-SE': 'ABHOPRSV', szl: 'ENPSZ', tg: 'AFGNRY',
+    th: 'ADMX', tl: 'BEFPST', tr: 'ADGMPRYZ', uk: 'ACDGHJPS', uz: 'AFKPRTXY', xh: 'BHIJPU',
 };
 // In English and in the languages that are not in the table.
-const ENGLISH_MENU_LETTERS = 'BEFHSTV';
+const ENGLISH_MENU_LETTERS = 'BEFHPSTV';
 
 // The letters no default uses, the least used by other add-ons first. With Alt
 // and Shift, U and Y belong to Bitwarden, A and D to Dark Reader.
@@ -42,19 +42,32 @@ async function manifestShortcuts() {
         .map(([name, { suggested_key: keys }]) => [name, keys?.[os] ?? keys?.default ?? '']));
 }
 
+// The letters that open a menu here. macOS has no such keys.
+async function menuLetters() {
+    if (await platform === 'mac') return '';
+    return MENU_LETTERS[browser.i18n.getUILanguage()] ?? ENGLISH_MENU_LETTERS;
+}
+
+function hasLetter(shortcut) {
+    return /^Alt\+Shift\+[A-Z]$/.test(shortcut);
+}
+
+function opensMenu(shortcut, letters) {
+    return hasLetter(shortcut) && letters.includes(shortcut.at(-1));
+}
+
 // Command name -> the shortcut Groupies starts with here. The commands given
-// keep the shortcuts they have, so no other command gets one of those.
+// keep the shortcuts they have, so they are left out, and no other command gets
+// one of those.
 async function defaultShortcuts(settled = []) {
     const defaults = await manifestShortcuts();
-    const underlined = await platform === 'mac' ? ''
-        : MENU_LETTERS[browser.i18n.getUILanguage()] ?? ENGLISH_MENU_LETTERS;
-    const hasLetter = shortcut => /^Alt\+Shift\+[A-Z]$/.test(shortcut);
-    const works = (shortcut, name) => !settled.some(c => c.shortcut === shortcut && c.name !== name)
-        && !(hasLetter(shortcut) && underlined.includes(shortcut.at(-1)));
+    const letters = await menuLetters();
+    for (const { name } of settled) delete defaults[name];
 
-    const spare = [...SPARE_LETTERS].map(letter => `Alt+Shift+${letter}`).filter(s => works(s));
+    const works = shortcut => !settled.some(c => c.shortcut === shortcut) && !opensMenu(shortcut, letters);
+    const spare = [...SPARE_LETTERS].map(letter => `Alt+Shift+${letter}`).filter(works);
     for (const [name, shortcut] of Object.entries(defaults)) {
-        if (!works(shortcut, name)) defaults[name] = (hasLetter(shortcut) && spare.shift()) || '';
+        if (!works(shortcut)) defaults[name] = (hasLetter(shortcut) && spare.shift()) || '';
     }
     return defaults;
 }

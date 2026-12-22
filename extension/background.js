@@ -68,6 +68,11 @@ async function selectedTabs(windowId) {
     return tabs.filter(t => !t.hidden);
 }
 
+async function activeTab(windowId) {
+    const [tab] = await browser.tabs.query({ windowId, active: true });
+    return tab;
+}
+
 async function groupWithTabs(groupId) {
     const group = await browser.tabGroups.get(groupId);
     const windowTabs = await browser.tabs.query({ windowId: group.windowId });
@@ -199,8 +204,8 @@ const actions = {
     },
 
     async move({ windowId, groupId }) {
-        const tabs = await selectedTabs(windowId);
-        await browser.tabs.group({ groupId, tabIds: tabs.map(t => t.id) });
+        const tabs = (await selectedTabs(windowId)).filter(t => t.groupId !== groupId);
+        if (tabs.length) await browser.tabs.group({ groupId, tabIds: tabs.map(t => t.id) });
     },
 
     async remove({ windowId }) {
@@ -237,7 +242,7 @@ const actions = {
     // and shows only the tab arrived at: going through the groups should not
     // leave them all expanded.
     step: inTurn(async ({ windowId, by }) => {
-        const [current] = await browser.tabs.query({ windowId, active: true });
+        const current = await activeTab(windowId);
         const groups = (await listGroups(windowId)).filter(g => g.id !== current.groupId);
         if (by < 0) groups.reverse();
         const next = groups.find(g => (g.index - current.index) * by > 0) ?? groups[0];
@@ -306,7 +311,14 @@ function plan(command, tab) {
 
 let pendingView = null;
 
+function isPending() {
+    return !!pendingView && Date.now() - pendingView.time < 5000;
+}
+
 function openPopup(view, windowId) {
+    // After two quick presses, the popup of the first one is still on its way
+    // and will pick up the view of the second.
+    const onItsWay = isPending() && pendingView.windowId === windowId;
     pendingView = { ...view, windowId, time: Date.now() };
     browser.browserAction.openPopup({ windowId }).catch(error => {
         if (popupsIn(windowId).length) {
@@ -315,6 +327,7 @@ function openPopup(view, windowId) {
             browser.runtime.sendMessage({ type: 'new-view', windowId }).catch(() => {});
             return;
         }
+        if (onItsWay) return;
         pendingView = null;
         console.error('Groupies: could not open the popup.', error);
     });
@@ -322,7 +335,7 @@ function openPopup(view, windowId) {
 
 // For the popup, which calls it directly: a message would take too long.
 function menuIsNext() {
-    return !pendingView;
+    return !isPending();
 }
 
 function popupsIn(windowId) {
@@ -330,10 +343,9 @@ function popupsIn(windowId) {
 }
 
 function takePendingView(windowId) {
-    const view = pendingView;
+    const view = isPending() && pendingView.windowId === windowId ? pendingView : null;
     pendingView = null;
-    if (view && view.windowId === windowId && Date.now() - view.time < 5000) return view;
-    return null;
+    return view;
 }
 
 async function popupContext(windowId, view) {
@@ -344,13 +356,14 @@ async function popupContext(windowId, view) {
         delete view.created;
     }
     const [selected, groups] = await Promise.all([selectedTabs(windowId), listGroups(windowId)]);
-    const active = selected.find(t => t.active);
+    const groupId = selected.find(t => t.active)?.groupId ?? NO_GROUP;
     return {
         windowId,
         view,
         groups,
-        groupId: active ? active.groupId : NO_GROUP,
+        groupId,
         selectedCount: selected.length,
+        selectedInGroup: selected.every(t => t.groupId === groupId),
         groupedCount: selected.filter(t => t.groupId !== NO_GROUP).length,
         askName: settings.askName,
     };
@@ -359,7 +372,7 @@ async function popupContext(windowId, view) {
 // A command chosen from the popup menu. Same as the shortcut, except that a
 // view is shown in the popup that is already open.
 async function commandFromMenu(command, windowId) {
-    const [tab] = await browser.tabs.query({ windowId, active: true });
+    const tab = await activeTab(windowId);
     const step = tab && plan(command, tab);
     if (!step) return { done: true };
     if (step.view) return { view: step.view };
@@ -408,32 +421,50 @@ function verified(command, tab) {
 // work here, see defaults.js, so replace them. Each default is looked at only
 // once per language: after that the user may have chosen the same one again.
 // In another language, the replacements are open to change like the defaults.
+// So is one that opens a menu, which an earlier version did not know about.
 
 async function settleShortcuts() {
     const language = browser.i18n.getUILanguage();
-    const [commands, manifest, { settled: before }] = await Promise.all([
+    const [commands, manifest, letters, { settled: before }] = await Promise.all([
         browser.commands.getAll(),
         manifestShortcuts(),
+        menuLetters(),
         browser.storage.local.get({ settled: {} }),
     ]);
     const isNew = c => before.language !== language || before.manifest?.[c.name] !== manifest[c.name];
-    if (!commands.some(isNew)) return;
+    const isGiven = c => c.shortcut === before.defaults?.[c.name];
+    const open = commands.filter(c => (isNew(c)
+        ? isGiven(c) || c.shortcut === manifest[c.name]
+        : isGiven(c) && opensMenu(c.shortcut, letters)));
+    if (!open.length && !commands.some(isNew)) return;
 
-    const isDefault = c => c.shortcut === manifest[c.name] || c.shortcut === before.defaults?.[c.name];
-    const open = commands.filter(c => isNew(c) && isDefault(c));
     const defaults = await defaultShortcuts(commands.filter(c => !open.includes(c)));
     for (const { name, shortcut } of open) {
         if (shortcut !== defaults[name]) await browser.commands.update({ name, shortcut: defaults[name] });
     }
-    await browser.storage.local.set({ settled: { language, manifest, defaults } });
+    // For each command, the last shortcut it was given.
+    await browser.storage.local.set({
+        settled: { language, manifest, defaults: { ...before.defaults, ...defaults } },
+    });
 }
 
 settleShortcuts().catch(error => console.error('Groupies: could not set the shortcuts.', error));
 
 // ─── Wiring ───────────────────────────────────────────────────────────────────
 
+// Held down, a key repeats, and Firefox runs its command every time. A second
+// run of these would do something else: close the next group as well, or open a
+// list once the current group is done.
+const ONCE = ['new-group', 'collapse-group', 'expand-group', 'ungroup', 'close-group'];
+// A key waits before it repeats, by default for up to 660 ms.
+const REPEAT_WAIT = 750;
+let last = {};  // { command, time }
+
 browser.commands.onCommand.addListener((command, tab) => {
+    const isRepeat = command === last.command && Date.now() - last.time < REPEAT_WAIT;
+    last = { command, time: Date.now() };
     if (verified(command, tab) || !tab) return;
+    if (isRepeat && ONCE.includes(command)) return;
 
     const step = plan(command, tab);
     if (!step) return;
@@ -444,7 +475,10 @@ browser.commands.onCommand.addListener((command, tab) => {
     }
 
     const done = runAction(step);
-    done.catch(error => console.error(`Groupies: ${command} failed.`, error));
+    done.catch(error => console.error(`Groupies: ${command} failed.`, error)).then(() => {
+        // Closing a big group can take longer than the wait.
+        if (last.command === command) last.time = Date.now();
+    });
 
     if (step.action === 'create' && settings.askName) {
         openPopup({ mode: 'name', created: done }, tab.windowId);
@@ -457,11 +491,11 @@ browser.commands.onCommand.addListener((command, tab) => {
 browser.runtime.onMessage.addListener(message => {
     switch (message.type) {
         case 'popup-opened': {
+            const view = takePendingView(message.windowId);
             // The menu's own shortcut is handled by Firefox and never reaches
             // onCommand, so this is the only place to confirm it.
-            verified('_execute_browser_action');
-            const view = takePendingView(message.windowId) ?? { mode: 'menu' };
-            return popupContext(message.windowId, view);
+            if (!view) activeTab(message.windowId).then(tab => verified('_execute_browser_action', tab));
+            return popupContext(message.windowId, view ?? { mode: 'menu' });
         }
         case 'take-view': {
             const view = takePendingView(message.windowId);

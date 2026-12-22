@@ -291,7 +291,8 @@ port.onMessage.addListener(message => {
     if (message.type !== 'verified' || testing?.name !== message.command) return;
     clearTimeout(testing.timer);
     testing = null;
-    setStatus(message.command, 'Works.', 'ok');
+    // A click on the toolbar button opens the menu as well.
+    setStatus(message.command, message.command === '_execute_browser_action' ? 'The menu opened.' : 'Works.', 'ok');
 });
 
 // ─── Page ─────────────────────────────────────────────────────────────────────

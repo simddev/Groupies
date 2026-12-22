@@ -344,11 +344,11 @@ function showPicker(mode) {
 }
 
 function candidates(mode) {
-    const { groups, groupId } = ctx;
+    const { groups, groupId, selectedInGroup } = ctx;
     switch (mode) {
         case 'collapse': return groups.filter(g => !g.collapsed);
         case 'expand':   return groups.filter(g => g.collapsed);
-        case 'move':     return groups.filter(g => g.id !== groupId);
+        case 'move':     return groups.filter(g => g.id !== groupId || !selectedInGroup);
         default:         return groups;
     }
 }
@@ -463,8 +463,13 @@ async function newGroup(title) {
 
 // ─── Name and color ───────────────────────────────────────────────────────────
 
+// The group as it was when its form opened. The shortcut pressed again shows
+// the form again, and Esc still undoes everything.
+let original = null;
+
 async function showName(groupId, renaming) {
     const { title, color } = await browser.tabGroups.get(groupId);
+    if (renaming && original?.groupId !== groupId) original = { groupId, title, color };
     reset('form', renaming ? 'Rename the group' : 'Name the new group');
     const update = props => browser.tabGroups.update(groupId, props).catch(showError);
 
@@ -479,7 +484,7 @@ async function showName(groupId, renaming) {
 
     renderSwatches(color, picked => update({ color: picked }));
     onEnter = () => window.close();
-    if (renaming) onEscape = () => update({ title, color });
+    if (renaming) onEscape = () => update({ title: original.title, color: original.color });
     showHint(['Tab', 'colors'], ['Enter', 'done'], ['Esc', renaming ? 'undo' : 'close']);
 }
 
@@ -607,7 +612,8 @@ function buildItem(item) {
     if (item.meta) node.append(el('span', 'meta', item.meta));
     if (item.shortcut) node.append(keycaps(item.shortcut));
     if (isChoosable(item)) {
-        node.addEventListener('click', () => choose(index));
+        // The second click of a double click may land in the next view.
+        node.addEventListener('click', e => { if (e.detail < 2) choose(index); });
         node.addEventListener('mousemove', () => select(index));
     } else {
         node.classList.add('off');
@@ -707,6 +713,8 @@ document.addEventListener('keydown', e => {
     }
     if (e.key === 'Enter') {
         e.preventDefault();
+        // Held down, it would choose something in the next view as well.
+        if (e.repeat) return;
         if (loading) enterWhileLoading = true;
         else enter();
         return;

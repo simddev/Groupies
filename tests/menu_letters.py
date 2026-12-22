@@ -14,15 +14,16 @@ import subprocess
 import sys
 import zipfile
 
-MENUS = ('menu-file', 'menu-edit', 'menu-view', 'menu-history', 'menu-bookmarks-menu', 'menu-tools', 'menu-help')
+# With the letters in English, which a menu keeps where it is not translated.
+MENUS = {'menu-file': 'F', 'menu-edit': 'E', 'menu-view': 'V', 'menu-history': 'S', 'menu-bookmarks-menu': 'B',
+         'menu-profiles-menu': 'P', 'menu-tools': 'T', 'menu-help': 'H'}
+
+# Mozilla has no language pack for Kurdish, but LibreWolf comes with it.
+ONLY_IN_LIBREWOLF = {'ku': set('ABPRS')}
 
 # The usual keyboard layout for each language with another script.
 LAYOUTS = {'ar': 'ara', 'be': 'by', 'bg': 'bg', 'el': 'gr', 'fa': 'ir', 'he': 'il', 'hy-AM': 'am', 'ka': 'ge',
            'kk': 'kz', 'mk': 'mk', 'ru': 'ru', 'sr': 'rs', 'tg': 'tj', 'th': 'th', 'uk': 'ua'}
-
-# The letters in English, ENGLISH_MENU_LETTERS in defaults.js. Languages that
-# have the same ones are left out of the table.
-ENGLISH = set('BEFHSTV')
 
 # Names of the letter keys, row by row, and what they type on a US keyboard.
 KEYS = {f'{row}{n:02}': letter
@@ -35,9 +36,9 @@ def access_keys(pack):
     with zipfile.ZipFile(pack) as z:
         name = next(n for n in z.namelist() if n.endswith('/browser/menubar.ftl'))
         text = z.read(name).decode()
-    for menu in MENUS:
-        entry = re.search(rf'^{menu} *=.*\n(?:[ \t].*\n)*', text, re.M).group(0)
-        yield re.search(r'\.accesskey *= *(\S)', entry).group(1)
+    for menu, english in MENUS.items():
+        entry = re.search(rf'^{menu} *=.*\n(?:[ \t].*\n)*', text, re.M)
+        yield re.search(r'\.accesskey *= *(\S)', entry.group(0)).group(1) if entry else english
 
 
 def latin_key(letter, language):
@@ -53,11 +54,15 @@ def latin_key(letter, language):
 
 
 def main(folder):
-    line = '   '
-    for pack in sorted(glob.glob(os.path.join(folder, '*.xpi'))):
+    table = dict(ONLY_IN_LIBREWOLF)
+    for pack in glob.glob(os.path.join(folder, '*.xpi')):
         language = os.path.basename(pack)[:-len('.xpi')]
-        letters = {latin_key(letter, language) for letter in access_keys(pack)} - {None}
-        if letters == ENGLISH:
+        table[language] = {latin_key(letter, language) for letter in access_keys(pack)} - {None}
+
+    line = '   '
+    for language, letters in sorted(table.items()):
+        # ENGLISH_MENU_LETTERS in defaults.js covers these.
+        if letters == set(MENUS.values()):
             continue
         name = language if language.isalpha() else f"'{language}'"
         entry = f" {name}: '{''.join(sorted(letters))}',"

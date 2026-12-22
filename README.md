@@ -232,6 +232,11 @@ settings page. They need Python 3.8 or newer and no other packages.
   combinations for themselves. The settings page catches these with its test
   press, but only when you change a shortcut there.
 
+- **On macOS, ⌥ types special characters.** While the cursor is in a text field,
+  and that includes the address bar, **⌥⇧** with a letter or a digit types one
+  instead of running the shortcut. If that gets in your way, give the shortcut a
+  combination with **⌃** in the settings.
+
 - **Other add-ons can use the same keys.** Then the add-on that Firefox loaded
   first gets them. NoScript, for example, uses **Alt+Shift+N**, MetaMask
   **Alt+Shift+M**, KeePassXC-Browser **Alt+Shift+G**, Translate Web Pages
