@@ -559,13 +559,29 @@ settleShortcuts().catch(error => console.error('Groupies: could not set the shor
 const ONCE = ['new-group', 'collapse-group', 'expand-group', 'ungroup', 'close-group'];
 // A key waits before it repeats, by default for up to 660 ms.
 const REPEAT_WAIT = 750;
-let last = {};  // { command, time }
+// Firefox passes keys on to the page first, and one that is not ready yet, like
+// that of the next tab when a group has closed, holds the repeats back for
+// longer than that. Then they arrive together, and a new press arrives alone.
+const ALONE_WAIT = 150;
+let last = {};       // { command, time }
+let waiting = null;  // a second press that may be a repeat: { run, timer }
+
+function settle(isPress) {
+    if (!waiting) return;
+    const { run, timer } = waiting;
+    waiting = null;
+    clearTimeout(timer);
+    if (isPress) run();
+}
 
 browser.commands.onCommand.addListener((command, tab) => {
-    const isRepeat = command === last.command && Date.now() - last.time < REPEAT_WAIT;
+    const isSame = command === last.command;
+    const isRepeat = isSame && Date.now() - last.time < REPEAT_WAIT;
     last = { command, time: Date.now() };
+    settle(!isSame);
     if (verified(command, tab) || !tab) return;
-    if (isRepeat && ONCE.includes(command)) return;
+    const once = ONCE.includes(command);
+    if (isRepeat && once) return;
 
     const step = plan(command, tab);
     if (!step) return;
@@ -575,16 +591,24 @@ browser.commands.onCommand.addListener((command, tab) => {
         return;
     }
 
-    const done = runAction(step);
-    done.catch(error => console.error(`Groupies: ${command} failed.`, error)).then(() => {
-        // Closing a big group can take longer than the wait.
-        if (last.command === command) last.time = Date.now();
-    });
+    const run = () => {
+        const done = runAction(step);
+        done.catch(error => console.error(`Groupies: ${command} failed.`, error)).then(() => {
+            // Closing a big group can take longer than the wait.
+            if (last.command === command) last.time = Date.now();
+        });
 
-    if (step.action === 'create' && settings.askName) {
-        openPopup({ mode: 'name', groupId: done }, tab.windowId);
+        if (step.action === 'create' && settings.askName) {
+            openPopup({ mode: 'name', groupId: done }, tab.windowId);
+        } else {
+            closePopup(tab);
+        }
+    };
+    // Creating a group can open the popup, which Firefox allows only right away.
+    if (isSame && once && step.action !== 'create') {
+        waiting = { run, timer: setTimeout(settle, ALONE_WAIT, true) };
     } else {
-        closePopup(tab);
+        run();
     }
 });
 
