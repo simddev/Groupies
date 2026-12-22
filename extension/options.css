@@ -58,7 +58,7 @@ h2 {
 .row .status.error { color: var(--error); }
 
 .shortcut {
-  min-width: 128px;
+  min-width: 150px; /* as wide as Alt+Shift+PageDown, to line up */
   padding: 4px 10px;
   font: inherit;
   font-size: 13px;
@@ -101,3 +101,4 @@ button.link:hover, .reset:hover { text-decoration: underline; }
   gap: 8px;
   cursor: pointer;
 }
+.check + .check { margin-top: 6px; }

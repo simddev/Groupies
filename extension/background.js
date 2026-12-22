@@ -3,7 +3,6 @@
 // Value of tab.groupId for a tab that is not in a group.
 const NO_GROUP = -1;
 
-const DEFAULT_SETTINGS = { askName: true };
 const settings = { ...DEFAULT_SETTINGS };
 
 browser.storage.local.get(DEFAULT_SETTINGS).then(stored => Object.assign(settings, stored));
@@ -59,6 +58,13 @@ function lastUsed(tab) {
     return activeAt.get(tab.id) ?? (tab.lastAccessed < started ? tab.lastAccessed : 0);
 }
 
+// When each window last got the focus. Firefox does not tell: it says about the
+// current tab of every window that it is in use right now.
+const focusedAt = new Map();
+
+browser.windows.onFocusChanged.addListener(windowId => focusedAt.set(windowId, Date.now()));
+browser.windows.onRemoved.addListener(windowId => focusedAt.delete(windowId));
+
 // ─── Tabs and groups ──────────────────────────────────────────────────────────
 
 // The active tab plus any others the user has Ctrl+clicked in the tab strip.
@@ -76,11 +82,29 @@ async function activeTab(windowId) {
 async function groupWithTabs(groupId) {
     const group = await browser.tabGroups.get(groupId);
     const windowTabs = await browser.tabs.query({ windowId: group.windowId });
+    windowTabs.sort((a, b) => a.index - b.index);
     return { group, windowTabs, tabs: windowTabs.filter(t => t.groupId === groupId) };
 }
 
-// Groups of a window in tab strip order, with their number of tabs and when
-// one of those was last used.
+function usedLast(tabs) {
+    return tabs.reduce((last, t) => (lastUsed(t) > lastUsed(last) ? t : last));
+}
+
+// Two tabs next to each other on the screen, which Firefox has since 149.
+function shareSplitView(a, b) {
+    return a.splitViewId >= 0 && a.splitViewId === b.splitViewId;
+}
+
+// Of the tabs of a window, those that nobody would miss right now: not on the
+// screen, playing sound or in a call.
+function unloadable(tabs) {
+    const onScreen = t => tabs.some(other => other.active && (other === t || shareSplitView(other, t)));
+    const inCall = t => Object.values(t.sharingState ?? {}).some(Boolean);
+    return tabs.filter(t => !t.discarded && !onScreen(t) && !t.audible && !inCall(t));
+}
+
+// Groups of a window in tab strip order, with their number of tabs, how many
+// of those could be unloaded, and when one was last used.
 async function listGroups(windowId) {
     const [groups, tabs] = await Promise.all([
         browser.tabGroups.query({ windowId }),
@@ -92,6 +116,7 @@ async function listGroups(windowId) {
         color: g.color,
         collapsed: g.collapsed,
         tabCount: 0,
+        unloadableCount: 0,
         index: Infinity,
         usedAt: 0,
     }]));
@@ -103,6 +128,10 @@ async function listGroups(windowId) {
             group.usedAt = Math.max(group.usedAt, lastUsed(tab));
         }
     }
+    for (const tab of unloadable(tabs)) {
+        const group = byId.get(tab.groupId);
+        if (group) group.unloadableCount++;
+    }
     return [...byId.values()].sort((a, b) => a.index - b.index);
 }
 
@@ -112,17 +141,65 @@ async function groupAt(windowId, position) {
     return position === 'last' ? groups.at(-1) : groups[position - 1];
 }
 
+// Collapses or expands every group of a window, except for one if given.
+async function setCollapsed(windowId, collapsed, except) {
+    const groups = await browser.tabGroups.query({ windowId, collapsed: !collapsed });
+    await Promise.all(groups.filter(g => g.id !== except).map(g => browser.tabGroups.update(g.id, { collapsed })));
+}
+
 // Coming from elsewhere, go to the tab used last in the group; from inside
 // it, to its first tab.
 async function goToGroup(groupId, { expand }) {
     const { group, tabs } = await groupWithTabs(groupId);
     if (!tabs.length) return;  // closed in the meantime
-    tabs.sort((a, b) => a.index - b.index);
-    const target = tabs.some(t => t.active)
-        ? tabs[0]
-        : tabs.reduce((last, t) => (lastUsed(t) > lastUsed(last) ? t : last));
-    if (expand && group.collapsed) await browser.tabGroups.update(groupId, { collapsed: false });
+    const target = tabs.some(t => t.active) ? tabs[0] : usedLast(tabs);
+    if ((expand || settings.collapseOthers) && group.collapsed) {
+        await browser.tabGroups.update(groupId, { collapsed: false });
+    }
     await browser.tabs.update(target.id, { active: true });
+    if (settings.collapseOthers) await setCollapsed(group.windowId, true, groupId);
+}
+
+// Where a group can go in its tab strip, as the index its first tab gets. One
+// place is a tab, a split view or a whole group. Hidden tabs do not count: a
+// group that moves past one seems not to move at all.
+async function placesFor(groupId) {
+    const { tabs, windowTabs } = await groupWithTabs(groupId);
+    const others = windowTabs.filter(t => t.groupId !== groupId);
+    const here = others.filter(t => t.index < tabs[0].index).length;
+    const isPlace = t => !t.hidden && !t.pinned;
+    const before = others.slice(0, here).filter(isPlace);
+    const after = others.slice(here).filter(isPlace);
+    const isWith = tab => t => t === tab || shareSplitView(t, tab)
+        || (t.groupId === tab.groupId && t.groupId !== NO_GROUP);
+    const places = {};
+    if (before.length) {
+        places.left = others.findIndex(isWith(before.at(-1)));
+        places.start = others.findIndex(isWith(before[0]));
+    }
+    if (after.length) {
+        places.right = others.findLastIndex(isWith(after[0])) + 1;
+        places.end = others.length;
+    }
+    return places;
+}
+
+// The other windows a group can go to, the one used last first. Groups cannot
+// go from a private window to one that is not, or back.
+async function windowsFor(groupId) {
+    const { group, tabs: [{ incognito }] } = await groupWithTabs(groupId);
+    const all = await browser.windows.getAll({ windowTypes: ['normal'] });
+    const windows = await Promise.all(all.filter(w => w.id !== group.windowId && w.incognito === incognito)
+        .map(async ({ id }) => {
+            const [tabs, groups] = await Promise.all([browser.tabs.query({ windowId: id }), listGroups(id)]);
+            return {
+                id,
+                groups,
+                tabCount: tabs.filter(t => !t.hidden).length,
+            };
+        }));
+    const usedAt = w => focusedAt.get(w.id) ?? 0;
+    return windows.sort((a, b) => usedAt(b) - usedAt(a));
 }
 
 // For actions that depend on where the last one left off. They run one at a
@@ -147,10 +224,8 @@ const actions = {
         return browser.tabGroups.update(groupId, { collapsed: false });
     },
 
-    // Collapses or expands every group of the window.
-    async all({ windowId, collapsed }) {
-        const groups = await browser.tabGroups.query({ windowId, collapsed: !collapsed });
-        await Promise.all(groups.map(g => browser.tabGroups.update(g.id, { collapsed })));
+    all({ windowId, collapsed }) {
+        return setCollapsed(windowId, collapsed);
     },
 
     async ungroup({ groupId }) {
@@ -223,7 +298,40 @@ const actions = {
         const tab = await browser.tabs.create({ windowId: group.windowId, index: end, openerTabId: opener.id });
         if (tab.groupId !== groupId) await browser.tabs.group({ groupId, tabIds: tab.id });
         if (group.collapsed) await browser.tabGroups.update(groupId, { collapsed: false });
+        if (settings.collapseOthers && !opener.active) await setCollapsed(group.windowId, true, groupId);
     }),
+
+    // Frees the memory of the tabs, which load again when they are used. Firefox
+    // itself leaves out pages that ask before they close.
+    async unload({ windowId, groupIds }) {
+        const tabs = unloadable(await browser.tabs.query({ windowId }));
+        await browser.tabs.discard(tabs.filter(t => groupIds.includes(t.groupId)).map(t => t.id));
+    },
+
+    // Moves a group in the tab strip: left, right, start or end.
+    place: inTurn(async ({ groupId, to }) => {
+        const index = (await placesFor(groupId))[to];
+        if (index !== undefined) await browser.tabGroups.move(groupId, { index });
+    }),
+
+    // Moves a group to another window, or to a new one when none is given. If
+    // the current tab goes with it, so does the user.
+    async toWindow({ groupId, windowId }) {
+        const { group, tabs } = await groupWithTabs(groupId);
+        const current = tabs.find(t => t.active);
+        let blank = null;
+        if (windowId === undefined) {
+            // A window cannot open with a group in it, only with a tab.
+            const { incognito } = tabs[0];
+            ({ id: windowId, tabs: [blank] } = await browser.windows.create({ url: 'about:blank', incognito }));
+        }
+        await browser.tabGroups.move(groupId, { windowId, index: -1 });
+        // On the way, Firefox expands it.
+        if (group.collapsed) await browser.tabGroups.update(groupId, { collapsed: true });
+        if (current || blank) await browser.tabs.update((current ?? usedLast(tabs)).id, { active: true });
+        if (blank) await browser.tabs.remove(blank.id);
+        if (current) await browser.windows.update(windowId, { focused: true });
+    },
 
     // Collapses or expands a group without leaving the current tab.
     toggle: inTurn(async ({ windowId, position }) => {
@@ -247,6 +355,16 @@ const actions = {
         if (by < 0) groups.reverse();
         const next = groups.find(g => (g.index - current.index) * by > 0) ?? groups[0];
         if (next) await goToGroup(next.id, { expand: false });
+    }),
+
+    // The next or previous tab of the same group, around its ends. Outside the
+    // groups, of the tabs that are in none.
+    stepTab: inTurn(async ({ windowId, by }) => {
+        const current = await activeTab(windowId);
+        const tabs = await browser.tabs.query({ windowId });
+        const same = tabs.filter(t => t.groupId === current.groupId && (t.active || !t.hidden));
+        const next = same.at((same.findIndex(t => t.active) + by) % same.length);
+        if (!next.active) await browser.tabs.update(next.id, { active: true });
     }),
 };
 
@@ -287,12 +405,24 @@ function plan(command, tab) {
             return inGroup ? { action: 'ungroup', groupId } : list('ungroup');
         case 'close-group':
             return inGroup ? { action: 'close', groupId } : list('close');
+        case 'unload-group':
+            return list('unload');
+        case 'move-group':
+            return inGroup ? { view: { mode: 'place', groupId } } : list('place');
+        case 'move-group-left':
+            return inGroup ? { action: 'place', groupId, to: 'left' } : list('place');
+        case 'move-group-right':
+            return inGroup ? { action: 'place', groupId, to: 'right' } : list('place');
         case 'go-to-group':
             return list('go');
         case 'next-group':
             return { action: 'step', windowId, by: 1 };
         case 'previous-group':
             return { action: 'step', windowId, by: -1 };
+        case 'next-tab':
+            return { action: 'stepTab', windowId, by: 1 };
+        case 'previous-tab':
+            return { action: 'stepTab', windowId, by: -1 };
         case 'last-group':
             return { action: 'go', windowId, position: 'last' };
         case 'toggle-last-group':
@@ -355,13 +485,22 @@ async function popupContext(windowId, view) {
         view.groupId = await view.created;
         delete view.created;
     }
-    const [selected, groups] = await Promise.all([selectedTabs(windowId), listGroups(windowId)]);
+    const [tabs, groups] = await Promise.all([browser.tabs.query({ windowId, hidden: false }), listGroups(windowId)]);
+    const selected = tabs.filter(t => t.highlighted);
     const groupId = selected.find(t => t.active)?.groupId ?? NO_GROUP;
+    if (view.mode === 'place' && view.groupId !== undefined) {
+        view.places = await placesFor(view.groupId);
+        view.windows = await windowsFor(view.groupId);
+        // Not for a group that has its window for itself.
+        view.newWindow = tabs.some(t => t.groupId !== view.groupId);
+    }
     return {
         windowId,
         view,
         groups,
         groupId,
+        // Other tabs in the same group, or outside the groups like this one.
+        siblingCount: tabs.filter(t => t.groupId === groupId && !t.active).length,
         selectedCount: selected.length,
         selectedInGroup: selected.every(t => t.groupId === groupId),
         groupedCount: selected.filter(t => t.groupId !== NO_GROUP).length,

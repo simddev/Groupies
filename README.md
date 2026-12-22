@@ -5,9 +5,9 @@
 </p>
 
 Keyboard shortcuts for Firefox tab groups. Create, rename, collapse, expand,
-ungroup and close groups, jump between them, open new tabs in them, and move
-tabs in and out of them, without touching the mouse. Works in Firefox and
-LibreWolf.
+move, unload, ungroup and close groups, jump between them, open new tabs in
+them, and move tabs in and out of them, without touching the mouse. Works in
+Firefox and LibreWolf.
 
 ## What it does
 
@@ -22,6 +22,10 @@ LibreWolf.
 | **Alt+Shift+Down** | Expand a group |
 | **Alt+Shift+K** | Close a group but keep its tabs |
 | **Alt+Shift+W** | Close a group and its tabs |
+| **Alt+Shift+Insert** | Move a group, also to another window |
+| **Alt+Shift+PageUp** | Move the group to the left |
+| **Alt+Shift+PageDown** | Move the group to the right |
+| **Alt+Shift+Delete** | Unload a group to free memory |
 | **Alt+Shift+1** to **8** | Collapse or expand group 1 to 8 |
 | **Alt+Shift+9** | Collapse or expand the last group |
 | **Ctrl+Shift+1** to **8** | Go to group 1 to 8 |
@@ -29,11 +33,17 @@ LibreWolf.
 | **Alt+Shift+X** | Go to the next group |
 | **Alt+Shift+Z** | Go to the previous group |
 | **Alt+Shift+0** | Go to a group, chosen from a list |
+| **Alt+Shift+Right** | Go to the next tab in the group |
+| **Alt+Shift+Left** | Go to the previous tab in the group |
 | **Alt+Shift+G** | Open the Groupies menu |
 
-On macOS, the shortcuts that go to a group by number use **⌃** (Control)
-instead of **Ctrl**, and **⌃⇧9** goes to the last group. Every shortcut can be
-changed or removed.
+Every shortcut can be changed or removed. On macOS, some are different from the
+start:
+
+- **⌃⇧1** to **8** go to group 1 to 8, and **⌃⇧9** to the last group.
+- **⌥⇟** and **⌥⇞** (Option with Page Down and Page Up) go to the next and
+  previous tab in the group.
+- **⌃⇧O** moves a group, and **⌃⇧U** unloads one.
 
 On Windows and Linux, some letters are different when Firefox is not in
 English. **Alt** with a letter opens the menu bar menu that has the letter
@@ -80,16 +90,27 @@ previous one. After the last group comes the first one again. A collapsed group
 stays collapsed and shows only the tab you arrive at, so going through your
 groups does not leave them all expanded.
 
+**Alt+Shift+Right** and **Alt+Shift+Left** stay in the current group and go to
+its next and previous tab. After the last tab comes the first one again. From a
+tab that is in no group, they go through the tabs that are in none.
+
 The list of **Alt+Shift+0** starts on the group you used last before the
 current one. **Alt+Shift+0** and **Enter** take you back and forth between two
 groups.
 
+### One expanded group at a time
+
+Turn on **Collapse the other groups when going to a group** in the settings.
+Whenever Groupies takes you to a group, that group then expands and all others
+collapse. This includes next and previous. Collapsing or expanding a group
+yourself leaves the others alone.
+
 ### The current group, or a list
 
-New tab, rename, collapse, expand and both kinds of close act straight away on
-the group of the current tab. When that is not possible, because the tab is not
-in a group or its group is already collapsed or expanded, a small list of the
-window's groups opens instead:
+New tab, rename, move, collapse, expand and both kinds of close act straight
+away on the group of the current tab. When that is not possible, because the tab
+is not in a group or its group is already collapsed or expanded, a small list of
+the window's groups opens instead:
 
 - Type to filter it, **Up**/**Down** to move, **Enter** to choose, **Esc** to close.
 - Collapse lists the expanded groups, Expand the collapsed ones. When there is
@@ -130,6 +151,38 @@ when creating a group** in the settings.
 cursor in the address bar. **Ctrl+T** opens it at the end of the tab strip
 instead, outside the group. Closing the new tab takes you back to the tab you
 opened it from.
+
+### Moving groups
+
+**Alt+Shift+PageUp** and **Alt+Shift+PageDown** move the current group along the
+tab strip, past one tab or one whole group at a time: to the left and right, or
+up and down with vertical tabs. Firefox moves a single tab the same way with
+**Ctrl+Shift+PageUp** and **PageDown**.
+
+**Alt+Shift+Insert** lists every place the group can go to:
+
+- **Another window**, the one you used last first. Windows are listed by the
+  groups in them.
+- **A new window**.
+- **In this window**, one place to the left or right, or the start or end of the
+  tab strip.
+
+In another window, the group comes after the tabs that are there. It keeps its
+name and color, and stays collapsed if it was. When the tab you are on is in the
+group, you go with it. Groups cannot move between private and other windows.
+
+### Unloading groups
+
+**Alt+Shift+Delete** frees the memory that the tabs of a group use. The tabs
+stay where they are, and load again when you go to them.
+
+It always opens the list, which starts on the group you have not used for the
+longest time: **Alt+Shift+Delete** and **Enter** unload that one. **All other
+groups** at the end unloads all but the group you are in.
+
+Some tabs stay loaded: what you see on the screen, tabs that play sound or use
+the camera or microphone, pages that ask before you leave them, and some of
+Firefox's own pages.
 
 ### Closing groups
 
@@ -228,9 +281,16 @@ settings page. They need Python 3.8 or newer and no other packages.
   group. If a page there asks whether to leave it and you choose to stay, the
   tabs closed before it are gone.
 
+- **Some websites use the same keys.** A page can give its links and buttons
+  access keys, which work with **Alt+Shift** on Windows and Linux and come before
+  the shortcuts of add-ons. On Wikipedia, for example, **Alt+Shift+X** opens a
+  random article. To turn access keys off on all websites, set
+  `ui.key.contentAccess` to `0` in `about:config`.
+
 - **Some shortcuts never arrive.** Firefox and the desktop keep certain key
-  combinations for themselves. The settings page catches these with its test
-  press, but only when you change a shortcut there.
+  combinations for themselves. Xfce, for example, raises and lowers windows with
+  **Alt+Shift+PageUp** and **PageDown**. The settings page catches these with its
+  test press, but only when you change a shortcut there.
 
 - **On macOS, ⌥ types special characters.** While the cursor is in a text field,
   and that includes the address bar, **⌥⇧** with a letter or a digit types one
@@ -239,9 +299,14 @@ settings page. They need Python 3.8 or newer and no other packages.
 
 - **Other add-ons can use the same keys.** Then the add-on that Firefox loaded
   first gets them. NoScript, for example, uses **Alt+Shift+N**, MetaMask
-  **Alt+Shift+M**, KeePassXC-Browser **Alt+Shift+G**, Translate Web Pages
-  **Alt+Shift+0** to **3**, and Multi-Account Containers **Ctrl+Shift** with a
-  number. If a shortcut does the wrong thing, change it in one of the two.
+  **Alt+Shift+M**, KeePassXC-Browser **Alt+Shift+G**, Tree Style Tab
+  **Alt+Shift** with an arrow key, Translate Web Pages **Alt+Shift+0** to **3**,
+  and Multi-Account Containers **Ctrl+Shift** with a number. If a shortcut does
+  the wrong thing, change it in one of the two.
+
+- **Left and right are swapped in right-to-left languages.** In Arabic or
+  Hebrew, for example, Firefox's tab strip starts on the right, and so do the
+  numbers of the groups.
 
 - **Menu letters can change.** Groupies knows the underlined letters of the
   menu bar in every language Firefox 162 comes in. If a shortcut opens a menu

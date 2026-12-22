@@ -25,8 +25,13 @@ body.menu {
 
 /* As high as the menu will be, so that the popup opens in its final size. Set
    by the script, the list keeps its height while it is filtered. */
-.menu.loading { min-height: 505px; }
+.menu.loading { min-height: 566px; }
 .menu > :is(#list, #message:not(.error)) { height: var(--list-height); }
+
+/* Low enough for everything to fit with two lines of groups. */
+.menu .item { height: 35px; }
+/* Columns next to each other end at the same height. */
+.column:not(:only-child) > :last-child { flex: 1; }
 
 header {
   display: flex;
@@ -35,6 +40,9 @@ header {
 }
 header img { width: 26px; height: 26px; }
 h1 { font-size: 18px; font-weight: 600; }
+:is(h1, .label) > .chip { display: inline-flex; vertical-align: middle; }
+h1 > .chip { margin: -3px 0 0 6px; }
+.label > .chip { max-width: 116px; height: 22px; padding: 0 9px; margin: -2px 0 0 5px; font-size: 12px; }
 
 .icon {
   flex: none;

@@ -18,6 +18,18 @@
     </header>
 
     <section>
+      <h2>Options</h2>
+      <label class="check">
+        <input id="askName" type="checkbox">
+        Ask for a name and color when creating a group
+      </label>
+      <label class="check">
+        <input id="collapseOthers" type="checkbox">
+        Collapse the other groups when going to a group
+      </label>
+    </section>
+
+    <section>
       <h2>Shortcuts</h2>
       <p class="note">
         Click a shortcut and press the keys you want instead.
@@ -55,24 +67,22 @@
     <section>
       <h2>How the shortcuts pick a group</h2>
       <p class="note">
-        New tab, rename, collapse, expand and both kinds of close act on the group
-        of the current tab. When that is not possible, for example because the tab
-        is not in a group, a list of the window's groups opens so you can pick one
-        with the arrow keys and <kbd>Enter</kbd>. Typing filters the list.
+        New tab, rename, collapse, expand, move and both kinds of close act on the
+        group of the current tab. When that is not possible, for example because the
+        tab is not in a group, a list of the window's groups opens so you can pick
+        one with the arrow keys and <kbd>Enter</kbd>. Typing filters the list.
+      </p>
+      <p class="note">
+        Unloading always opens the list, starting on the group you have not used
+        for the longest time. The tabs stay, and load again when you go to them.
+        What you see on the screen stays loaded, and so do tabs that play sound or
+        use the camera or microphone, and pages that ask before you leave them.
       </p>
       <p class="note">
         Moving tabs always opens the list. When no group matches what you typed,
         <kbd>Enter</kbd> moves the tab into a new group with that name.
         Tabs you have selected with <kbd>Ctrl</kbd>+click move together.
       </p>
-    </section>
-
-    <section>
-      <h2>Options</h2>
-      <label class="check">
-        <input id="askName" type="checkbox">
-        Ask for a name and color when creating a group
-      </label>
     </section>
   </main>
 

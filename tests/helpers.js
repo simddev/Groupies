@@ -37,8 +37,30 @@ function strip(w = win) {
   return parts.join(' ');
 }
 
+// What every test starts with: the settings and shortcuts as they are at first,
+// and no popup, which would take the Esc key from the window.
+async function startClean() {
+  closePopups();
+  for (const [name, value] of [['askName', true], ['collapseOthers', false]]) {
+    if ((await getOption(name) ?? value) !== value) await setOption(name, value);
+  }
+  for (const { name, shortcut } of await ext.shortcuts.allCommands()) {
+    if (shortcut !== manifestKey(name)) await ext.shortcuts.resetCommand(name);
+  }
+}
+
+function manifestKey(name) {
+  return ext.manifest.commands[name].suggested_key.default;
+}
+
+// The tabs that are not loaded.
+const unloaded = () => gBrowser.tabs.filter(t => !t.linkedPanel).map(nameOf).join(' ');
+
+// The window to look for the popup in.
+let popupWindow = win;
+
 function closePopups() {
-  for (const panel of win.document.querySelectorAll('panel')) {
+  for (const panel of popupWindow.document.querySelectorAll('panel')) {
     if (panel.state === 'open' || panel.state === 'showing') panel.hidePopup();
   }
 }
@@ -162,7 +184,7 @@ addMessageListener('test:keys', ({ data }) => {
 // Firefox may load a popup in one <browser> and then move the page into the
 // panel's own, so look the element up fresh every time.
 function popupBrowser() {
-  const all = [...win.document.querySelectorAll('.webextension-popup-browser')];
+  const all = [...popupWindow.document.querySelectorAll('.webextension-popup-browser')];
   return all.reverse().find(b => b.messageManager) || null;
 }
 
@@ -331,18 +353,28 @@ async function openFirefoxView(w = win) {
   return t;
 }
 
-// Opens a second window and makes it the current one while fn runs.
-async function inNewWindow(options, fn) {
+// Without a desktop, it takes both to make a window the current one, with the
+// events that go with it.
+async function bringToFront(w) {
+  Services.focus.activeWindow = w;
+  w.focus();
+  await until(() => Services.focus.activeWindow === w
+    && Services.wm.getMostRecentWindow('navigator:browser') === w, 'the window to be in front');
+  await sleep(300);
+}
+
+// Opens a second window and makes it the current one while fn runs, or with
+// behind set, leaves it behind the first.
+async function inNewWindow({ behind, ...options }, fn) {
   const w = win.OpenBrowserWindow(options);
   await until(() => w.gBrowserInit?.delayedStartupFinished, 'the new window');
-  Services.focus.activeWindow = w;
-  await sleep(300);
+  await bringToFront(w);
+  if (behind) await bringToFront(win);
   try {
     return await fn(w);
   } finally {
     if (!w.closed) w.close();
-    Services.focus.activeWindow = win;
-    await sleep(300);
+    await bringToFront(win);
   }
 }
 
@@ -420,7 +452,8 @@ const tip = Components.classes['@mozilla.org/text-input-processor;1']
   .createInstance(Components.interfaces.nsITextInputProcessor);
 
 const NAMED = {
-  Enter: 13, Escape: 27, Tab: 9, Backspace: 8, Delete: 46, Home: 36, End: 35,
+  Enter: 13, Escape: 27, Tab: 9, Backspace: 8, Insert: 45, Delete: 46,
+  Home: 36, End: 35, PageUp: 33, PageDown: 34,
   ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40,
   Shift: 16, Control: 17, Alt: 18,
 };
@@ -501,7 +534,8 @@ addMessageListener('opt:dump', () => {
     reset: !r.querySelector('.reset').hidden,
     box: r.parentElement.id,
   }));
-  sendAsyncMessage('opt:dumped', { rows, askName: content.document.getElementById('askName').checked });
+  const checks = Object.fromEntries([...content.document.querySelectorAll('[type=checkbox]')].map(c => [c.id, c.checked]));
+  sendAsyncMessage('opt:dumped', { rows, checks });
 });
 addMessageListener('opt:click', ({ data }) => {
   const el = content.document.querySelectorAll(data.selector)[data.index];

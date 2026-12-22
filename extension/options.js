@@ -18,7 +18,7 @@ const TEST_PRESS_WAIT = 10000;
 // The box each row goes in.
 function boxFor(name) {
     if (/^toggle-/.test(name)) return 'toggle-shortcuts';
-    if (/^(go-to-group|(next|previous|last)-group|group-[1-8])$/.test(name)) return 'group-shortcuts';
+    if (/^(go-to-group|(next|previous|last)-(group|tab)|group-[1-8])$/.test(name)) return 'group-shortcuts';
     return 'shortcuts';
 }
 
@@ -308,10 +308,12 @@ async function init() {
     await refresh();
     browser.commands.onChanged.addListener(() => refresh());
 
-    const askName = document.getElementById('askName');
-    const stored = await browser.storage.local.get({ askName: true });
-    askName.checked = stored.askName;
-    askName.addEventListener('change', () => browser.storage.local.set({ askName: askName.checked }));
+    // Each checkbox has the name of its setting.
+    for (const [name, value] of Object.entries(await browser.storage.local.get(DEFAULT_SETTINGS))) {
+        const box = document.getElementById(name);
+        box.checked = value;
+        box.addEventListener('change', () => browser.storage.local.set({ [name]: box.checked }));
+    }
 
     document.getElementById('firefox-editor').addEventListener('click', () => {
         browser.commands.openShortcutSettings();

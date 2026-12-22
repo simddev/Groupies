@@ -12,6 +12,8 @@ const PICKERS = {
     ungroup:  { title: 'Close a group but keep its tabs', empty: 'There are no groups in this window.' },
     close:    { title: 'Close a group and its tabs',      empty: 'There are no groups in this window.' },
     go:       { title: 'Go to a group',                   empty: 'There are no groups in this window.' },
+    place:    { title: 'Move a group',                    empty: 'There are no groups in this window.' },
+    unload:   { title: 'Unload a group to free memory',   empty: 'No group in this window has tabs to unload.' },
 };
 
 // The sections of the menu: each has a color of the icon, and its commands an
@@ -25,15 +27,39 @@ const TAB_ACTIONS = {
 const GROUP_ACTIONS = {
     'new-tab':           ['new-tab',   'New tab'],
     'rename-group':      ['rename',    'Rename or recolor'],
+    'move-group':        ['place',     'Move'],
     'collapse-group':    ['collapse',  'Collapse'],
     'expand-group':      ['expand',    'Expand'],
     'ungroup':           ['ungroup',   'Ungroup, keep tabs'],
     'close-group':       ['close',     'Close with its tabs'],
 };
 const GO_ACTIONS = {
-    'go-to-group':       ['list',      'Choose from a list'],
-    'next-group':        ['next',      'Next group'],
-    'previous-group':    ['previous',  'Previous group'],
+    'go-to-group':       ['list',         'Choose from a list'],
+    'next-group':        ['next',         'Next group'],
+    'previous-group':    ['previous',     'Previous group'],
+    'next-tab':          ['next-tab',     'Next tab in group'],
+    'previous-tab':      ['previous-tab', 'Previous tab in group'],
+};
+const WINDOW_ACTIONS = {
+    'unload-group':      ['unload',    'Unload a group'],
+};
+// Found by typing only. The view of move-group has them as well.
+const HIDDEN_ACTIONS = {
+    'move-group-left':   ['previous',  'Move to the left'],
+    'move-group-right':  ['next',      'Move to the right'],
+};
+// What these two are when the current tab is in no group.
+const LABELS_OUTSIDE = {
+    'next-tab':          'Next ungrouped tab',
+    'previous-tab':      'Previous ungrouped tab',
+};
+
+// Where a group can go in its window, and the command that does the same.
+const PLACES = {
+    left:  ['previous', 'One place to the left', 'move-group-left'],
+    right: ['next',     'One place to the right', 'move-group-right'],
+    start: ['start',    'Start of the tab strip'],
+    end:   ['end',      'End of the tab strip'],
 };
 
 // The lists that show each group's shortcut by number, and how its name starts.
@@ -112,7 +138,9 @@ async function init() {
     if (enterWhileLoading && input.value.trim()) enter();
 }
 
+// The next view, after something was chosen in this one.
 async function load(view) {
+    input.value = '';
     ctx = await send({ type: 'context', windowId: ctx.windowId, view });
     await show();
 }
@@ -135,8 +163,9 @@ async function takeNewView(windowId) {
 function show() {
     const { mode, groupId } = ctx.view;
     if (mode === 'menu') return showMenu();
-    if (groupId !== undefined) return showName(groupId, mode === 'rename');
-    return showPicker(mode);
+    if (groupId === undefined) return showPicker(mode);
+    if (mode === 'place') return showPlaces();
+    return showName(groupId, mode === 'rename');
 }
 
 // Clears the view, except for the input box: each view decides about that
@@ -199,7 +228,9 @@ function fillMenu() {
     const actions = [
         ...menuItems(TAB_ACTIONS, 'orange'),
         ...menuItems(GROUP_ACTIONS, 'violet'),
+        ...menuItems(HIDDEN_ACTIONS, 'violet'),
         ...menuItems(GO_ACTIONS, 'cyan'),
+        ...menuItems(WINDOW_ACTIONS, 'violet'),
     ];
     const groups = ctx.groups.map(group => {
         const item = groupItem('go', group);
@@ -219,19 +250,23 @@ function menuColumns() {
         { title: ['Go to'], items: menuItems(GO_ACTIONS, 'cyan') },
     ], [
         { title: current ? ['This group', groupChip(current)] : ['Group'], items: menuItems(GROUP_ACTIONS, 'violet') },
-        { items: [settingsItem()] },
+        { items: [...menuItems(WINDOW_ACTIONS, 'violet'), settingsItem()] },
     ]];
 }
 
 function menuItems(actions, tone) {
-    return Object.entries(actions).map(([name, [iconName, label]]) => ({
-        icon: iconName,
-        tone,
-        label,
-        description: commands.get(name).description,
-        shortcut: commands.get(name).shortcut,
-        choose: isPossible(name) ? () => chooseCommand(name) : null,
-    }));
+    const inGroup = ctx.groups.some(g => g.id === ctx.groupId);
+    return Object.entries(actions).map(([name, [iconName, label]]) => {
+        const outside = !inGroup && LABELS_OUTSIDE[name];
+        return {
+            icon: iconName,
+            tone,
+            label: outside || label,
+            description: outside ? `Go to the ${outside.toLowerCase()}` : commands.get(name).description,
+            shortcut: commands.get(name).shortcut,
+            choose: isPossible(name) ? () => chooseCommand(name) : null,
+        };
+    });
 }
 
 function settingsItem() {
@@ -245,7 +280,7 @@ function settingsItem() {
 
 // Whether there is a tab or a group that the command could do something with.
 function isPossible(name) {
-    const { groups, groupId, selectedCount, groupedCount } = ctx;
+    const { groups, groupId, siblingCount, selectedCount, groupedCount } = ctx;
     switch (name) {
         case 'new-group':
         case 'move-to-group':     return selectedCount > 0;  // none in Firefox View
@@ -254,6 +289,9 @@ function isPossible(name) {
         case 'expand-group':      return groups.some(g => g.collapsed);
         case 'next-group':
         case 'previous-group':    return groups.some(g => g.id !== groupId);
+        case 'next-tab':
+        case 'previous-tab':      return siblingCount > 0;
+        case 'unload-group':      return groups.some(g => g.unloadableCount > 0);
         default:                  return groups.length > 0;
     }
 }
@@ -265,12 +303,8 @@ async function openSettings() {
 
 async function chooseCommand(command) {
     const result = await send({ type: 'command', command, windowId: ctx.windowId });
-    if (result.done) {
-        window.close();
-        return;
-    }
-    input.value = '';
-    await load(result.view);
+    if (result.done) window.close();
+    else await load(result.view);
 }
 
 // The groups of the window with their numbers, and the shortcuts for those.
@@ -330,10 +364,7 @@ function showPicker(mode) {
 
     const groups = candidates(mode);
     if (!groups.length && mode !== 'move') {
-        $('input-row').hidden = true;
-        input.value = '';
-        showMessage(picker.empty);
-        showHint(['Esc', 'close']);
+        showNothing(picker.empty);
         return;
     }
 
@@ -343,12 +374,21 @@ function showPicker(mode) {
     showHint(['↑ ↓', 'move'], ['Enter', 'choose'], ['Esc', 'close']);
 }
 
+// In place of a list that would be empty.
+function showNothing(text) {
+    $('input-row').hidden = true;
+    input.value = '';
+    showMessage(text);
+    showHint(['Esc', 'close']);
+}
+
 function candidates(mode) {
     const { groups, groupId, selectedInGroup } = ctx;
     switch (mode) {
         case 'collapse': return groups.filter(g => !g.collapsed);
         case 'expand':   return groups.filter(g => g.collapsed);
         case 'move':     return groups.filter(g => g.id !== groupId || !selectedInGroup);
+        case 'unload':   return groups.filter(g => g.unloadableCount > 0);
         default:         return groups;
     }
 }
@@ -380,17 +420,31 @@ function fillPicker(mode, groups, text) {
             meta: `${groups.length} groups`,
             choose: () => act({ action: 'all', windowId: ctx.windowId, collapsed: mode === 'collapse' }),
         }], text));
+    } else if (mode === 'unload') {
+        const others = groups.filter(g => g.id !== ctx.groupId);
+        if (others.length > 1) {
+            more.push(...matching([{
+                icon: 'all',
+                tone: 'violet',
+                label: others.length < groups.length ? 'All other groups' : 'All groups',
+                meta: toUnload(others.reduce((sum, g) => sum + g.unloadableCount, 0)),
+                choose: () => act({ action: 'unload', windowId: ctx.windowId, groupIds: others.map(g => g.id) }),
+            }], text));
+        }
     }
     renderList([[{ items: list }, { items: more }]], 'No group matches.');
-    // Enter straight away goes back to the group used before this one.
-    if (mode === 'go' && !name) select(items.indexOf(usedLast(list)));
+    // Enter straight away goes back to the group used before this one, and
+    // unloads the one not used for the longest time.
+    if (mode === 'go' && !name) selectGroup(list, (a, b) => a > b);
+    if (mode === 'unload' && !name) selectGroup(list, (a, b) => a < b);
 }
 
-// Of the groups other than the current tab's, the one used last. Of groups not
-// used yet, the first.
-function usedLast(list) {
+// Of the groups other than the current tab's, the first with the best time of
+// last use.
+function selectGroup(list, isBetter) {
     const others = list.filter(item => item.group.id !== ctx.groupId);
-    return others.reduce((last, item) => (item.group.usedAt > last.group.usedAt ? item : last), others[0] ?? list[0]);
+    const best = others.reduce((a, b) => (isBetter(b.group.usedAt, a.group.usedAt) ? b : a), others[0] ?? list[0]);
+    select(items.indexOf(best));
 }
 
 // The entries with the text in them, first those where a word starts with it.
@@ -403,16 +457,19 @@ function matching(entries, text) {
 }
 
 function groupItem(mode, group) {
-    const step = mode === 'move'
-        ? { action: 'move', windowId: ctx.windowId, groupId: group.id }
-        : { action: mode, groupId: group.id };
+    const { windowId } = ctx;
+    const step = mode === 'unload'
+        ? { action: 'unload', windowId, groupIds: [group.id] }
+        : { action: mode, windowId, groupId: group.id };
+    // These two go on to a view for the group.
+    const hasView = mode === 'rename' || mode === 'place';
     return {
         group,
         label: groupLabel(group),
         unnamed: !group.title,
-        meta: tabCount(group),
+        meta: mode === 'unload' ? toUnload(group.unloadableCount) : tabCount(group),
         shortcut: mode in NUMBER_PREFIX ? groupShortcut(group, NUMBER_PREFIX[mode]) : '',
-        choose: () => (mode === 'rename' ? rename(group.id) : act(step)),
+        choose: () => (hasView ? load({ mode, groupId: group.id }) : act(step)),
     };
 }
 
@@ -424,7 +481,12 @@ function tabCount(group) {
     return group.tabCount === 1 ? '1 tab' : `${group.tabCount} tabs`;
 }
 
+function toUnload(count) {
+    return count === 1 ? '1 tab to unload' : `${count} tabs to unload`;
+}
+
 // The number to press for a group: its place up to 8, and 9 for the last one.
+// Groups of other windows have none.
 function groupNumber(group) {
     const place = ctx.groups.findIndex(g => g.id === group.id) + 1;
     if (place <= 8) return place;
@@ -438,11 +500,6 @@ function groupShortcut(group, prefix) {
     return own || (isLast ? commands.get(`${prefix}last-group`).shortcut : '');
 }
 
-async function rename(groupId) {
-    input.value = '';
-    await load({ mode: 'rename', groupId });
-}
-
 async function act(step) {
     await send({ type: 'action', step });
     window.close();
@@ -453,12 +510,57 @@ async function newGroup(title) {
         type: 'action',
         step: { action: 'create', windowId: ctx.windowId, title },
     });
-    if (title || !ctx.askName) {
-        window.close();
+    if (title || !ctx.askName) window.close();
+    else await load({ mode: 'name', groupId });
+}
+
+// ─── Moving a group ───────────────────────────────────────────────────────────
+
+function showPlaces() {
+    const { groups, view: { groupId, places, windows, newWindow } } = ctx;
+    reset('picker', 'Move the group ');
+    $('title').append(groupChip(groups.find(g => g.id === groupId)));
+
+    const windowItem = (iconName, label, target) => ({
+        icon: iconName,
+        tone: 'cyan',
+        label,
+        choose: () => act({ action: 'toWindow', groupId, windowId: target }),
+    });
+    // Firefox does not tell the titles of windows, so their groups have to do.
+    const toWindow = windows.map(w => ({
+        ...windowItem('window', w.groups.length ? `Window with ${w.groups.map(groupLabel).join(', ')}` : 'Window without groups', w.id),
+        content: w.groups.length ? ['Window with ', ...w.groups.map(g => groupChip(g))] : null,
+        meta: tabCount(w),
+    }));
+    if (newWindow) toWindow.push(windowItem('new-window', 'New window'));
+
+    const inWindow = Object.entries(PLACES)
+        // With a single place on one side, its start or end is the same.
+        .filter(([to]) => to in places && !(to === 'start' && places.left === places.start)
+            && !(to === 'end' && places.right === places.end))
+        .map(([to, [iconName, label, command]]) => ({
+            icon: iconName,
+            tone: 'violet',
+            label,
+            shortcut: command && commands.get(command).shortcut,
+            choose: () => act({ action: 'place', groupId, to }),
+        }));
+
+    if (!toWindow.length && !inWindow.length) {
+        showNothing('There is no other place for this group.');
         return;
     }
-    input.value = '';
-    await load({ mode: 'name', groupId });
+
+    const fill = () => {
+        const sections = input.value.trim()
+            ? [{ items: matching([...toWindow, ...inWindow], input.value) }]
+            : [{ title: ['To another window'], items: toWindow }, { title: ['In this window'], items: inWindow }];
+        renderList([sections], 'No window or place matches.');
+    };
+    showInput('Filter windows and places', fill);
+    fill();
+    showHint(['↑ ↓', 'move'], ['Enter', 'choose'], ['Esc', 'close']);
 }
 
 // ─── Name and color ───────────────────────────────────────────────────────────
@@ -608,7 +710,9 @@ function buildItem(item) {
         tile.append(icon(item.icon));
         node.append(tile);
     }
-    node.append(el('span', item.unnamed ? 'label unnamed' : 'label', item.label));
+    const label = el('span', item.unnamed ? 'label unnamed' : 'label');
+    label.append(...(item.content ?? [item.label]));
+    node.append(label);
     if (item.meta) node.append(el('span', 'meta', item.meta));
     if (item.shortcut) node.append(keycaps(item.shortcut));
     if (isChoosable(item)) {

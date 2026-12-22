@@ -37,8 +37,8 @@ function snapshotPopup() {
 const MAIN_RECT_SCRIPT = `
 addMessageListener('shot:rect', () => {
   const r = content.document.querySelector('main').getBoundingClientRect();
-  // Down to the shortcuts by number: the whole page is far too tall.
-  const end = content.document.getElementById('toggle-shortcuts').getBoundingClientRect().bottom;
+  // Down to the first shortcuts: the whole page is far too tall.
+  const end = content.document.getElementById('shortcuts').parentNode.getBoundingClientRect().bottom;
   sendAsyncMessage('shot:rect', { x: r.x + content.scrollX, y: r.y + content.scrollY, width: r.width, height: end + 24 - r.y });
 });
 `;
@@ -55,6 +55,23 @@ async function snapshotSettings() {
 # it offers the other groups and taking it out of its group.
 STRIP = 'A Work{B* C D} Reading_list~{E F} Shopping{G} {H}'
 COLORS = "['blue', 'orange', 'green', 'purple']"
+
+# Two more windows to move a group to, behind this one.
+OTHER_WINDOWS = '''
+    win.others = [];
+    for (const groups of [[], [['House', 'pink'], ['Recipes', 'yellow']]]) {
+      const w = win.OpenBrowserWindow({});
+      await until(() => w.gBrowserInit?.delayedStartupFinished, 'the other window');
+      win.others.push(w);
+      for (const [label, color] of groups) {
+        const tabs = [w.gBrowser.addTrustedTab('about:blank'), w.gBrowser.addTrustedTab('about:blank')];
+        await sleep(5);
+        w.gBrowser.addTabGroup(tabs, { label, color });
+      }
+      await bringToFront(w);
+    }
+    await bringToFront(win);
+'''
 
 
 def save(name, data_url):
@@ -81,20 +98,26 @@ def take():
         s.js(f"gBrowser.tabGroups.forEach((g, i) => {{ g.color = {COLORS}[i]; g.label = g.label.replace('_', ' '); }});"
              "await sleep(300);")
 
+        s.js("await openMenu();")
+        shots['menu'] = save('popup_menu.png', snap('return snapshotPopup();'))
+        s.js("await popupKeys('Escape'); await waitForPopupClosed();")
+
+        s.js(OTHER_WINDOWS)
+        s.js("command('move-group'); await waitForPopup();")
+        save('popup_place.png', snap('return snapshotPopup();'))
+        s.js("await popupKeys('Escape'); await waitForPopupClosed();"
+             "for (const w of win.others) w.close(); await sleep(300);")
+
+        s.js("command('go-to-group'); await waitForPopup();")
+        save('popup_go.png', snap('return snapshotPopup();'))
+        s.js("await popupKeys('Escape'); await waitForPopupClosed();")
+
         s.js("command('move-to-group'); await waitForPopup();")
         shots['move'] = save('popup_move.png', snap('return snapshotPopup();'))
         s.js("await popupKeys('Escape'); await waitForPopupClosed();")
 
         s.js("command('new-group'); await waitForPopup(); await popupKeys('Travel'); await sleep(300);")
         shots['name'] = save('popup_name.png', snap('return snapshotPopup();'))
-        s.js("await popupKeys('Escape'); await waitForPopupClosed();")
-
-        s.js("command('go-to-group'); await waitForPopup();")
-        save('popup_go.png', snap('return snapshotPopup();'))
-        s.js("await popupKeys('Escape'); await waitForPopupClosed();")
-
-        s.js("await openMenu();")
-        shots['menu'] = save('popup_menu.png', snap('return snapshotPopup();'))
         s.js("await popupKeys('Escape'); await waitForPopupClosed();")
 
         s.js("await openOptions(); await sleep(500);")
