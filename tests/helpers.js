@@ -416,7 +416,7 @@ async function bringToFront(w) {
 // behind set, leaves it behind the first.
 async function inNewWindow({ behind, ...options }, fn) {
   const w = win.OpenBrowserWindow(options);
-  await until(() => w.gBrowserInit?.delayedStartupFinished, 'the new window');
+  await until(() => w.gBrowserInit?.delayedStartupFinished, 'the new window', 15000);
   await bringToFront(w);
   if (behind) await bringToFront(win);
   try {

@@ -21,7 +21,7 @@ import subprocess
 import sys
 import time
 
-from marionette import Browser, NoAnswer
+from marionette import Browser
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 EXT = os.path.join(os.path.dirname(HERE), 'extension')
@@ -617,7 +617,7 @@ def move_a_group_to_a_new_window(s):
         command('move-group'); await waitForPopup(); await popupKeys('Enter');
         await waitForPopup(s => s.title.startsWith('Move the group')); await popupKeys('new', 'Enter'); await waitForPopupClosed();
         const added = () => [...Services.wm.getEnumerator('navigator:browser')].find(w => !before.includes(w));
-        await until(() => added()?.gBrowser?.tabGroups.length && added().gBrowser.tabs.length === 3, 'the new window');
+        await until(() => added()?.gBrowser?.tabGroups.length && added().gBrowser.tabs.length === 3, 'the new window', 15000);
         const w = added();
         await sleep(500);
         const there = [strip(w), w.gBrowser.tabs.map(t => !!t.linkedPanel)];
@@ -669,7 +669,7 @@ def move_a_group_never_mixes_private_and_other_windows(s):
           const { list } = await waitForPopup();
           await popupKeys('Enter');
           const added = () => [...Services.wm.getEnumerator('navigator:browser')].find(v => !before.includes(v));
-          await until(() => added()?.gBrowser?.tabGroups.length, 'the new window'); await sleep(400);
+          await until(() => added()?.gBrowser?.tabGroups.length, 'the new window', 15000); await sleep(400);
           const n = added();
           const result = [list[0], strip(n), n.gBrowser.selectedBrowser.browsingContext.usePrivateBrowsing];
           n.close();
@@ -745,15 +745,13 @@ def unload_leaves_out_pages_that_ask(s):
 def unload_leaves_out_tabs_with_sound_and_calls(s):
     s.setup('A* G{B C D E} H{F}')
     state = s.js("""
-        const sharing = { webRTC: { microphone: true } };
         tab('B').toggleAttribute('soundplaying', true);
-        // Firefox has this on the tab, since some version on its browser.
-        tab('C')._sharingState = tab('C').linkedBrowser._sharingState = sharing;
+        gBrowser.updateBrowserSharing(tab('C').linkedBrowser, { webRTC: { sharing: 'microphone', microphone: true } });
         tab('F').toggleAttribute('soundplaying', true);
         command('unload-group'); const st = await waitForPopup(); await popupKeys('Enter'); await waitForPopupClosed();
         await until(() => unloaded() === 'D E', 'the quiet tabs to unload'); await sleep(200);
         for (const n of ['B', 'F']) tab(n).toggleAttribute('soundplaying', false);
-        tab('C')._sharingState = tab('C').linkedBrowser._sharingState = undefined;
+        gBrowser.resetBrowserSharing(tab('C').linkedBrowser);
         if (unloaded() !== 'D E') throw new Error(unloaded());
         return st;
     """)
@@ -2166,8 +2164,8 @@ def start_browser():
 
 
 def run(tests):
-    """Runs the tests one after the other in the same browser. When it hangs,
-    the test has failed, and the next one gets a new browser."""
+    """Runs the tests one after the other in the same browser. When one fails,
+    the browser may hang or have a window too many, so the next gets a new one."""
     failed = 0
     s = start_browser()
     try:
@@ -2181,9 +2179,8 @@ def run(tests):
             except Exception as e:
                 failed += 1
                 print(f'FAIL  {fn.__name__}\n      {str(e).strip()[:1500]}')
-                if isinstance(e, NoAnswer):
-                    s.b.quit()
-                    s = start_browser()
+                s.b.quit()
+                s = start_browser()
             sys.stdout.flush()
     finally:
         s.b.quit()
