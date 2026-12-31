@@ -19,7 +19,7 @@ body.menu {
   display: grid;
   grid-template: auto auto minmax(0, 1fr) auto / auto minmax(0, 1fr);
   gap: 12px 20px;
-  width: 720px;
+  width: 744px;
 }
 .menu > :not(header, #input-row) { grid-column: 1 / -1; }
 
@@ -168,15 +168,14 @@ h2 > .chip { height: 20px; padding: 0 9px; font-size: 12px; }
   min-height: 0;
   overflow-y: auto;
 }
+/* Each as wide as its entries need, and the rest of the room is shared. */
 .column {
   display: flex;
-  flex: 1;
+  flex: 1 1 auto;
   flex-direction: column;
   gap: 10px;
   min-width: 0;
 }
-/* The longer labels are on the left. */
-.column:first-child:not(:only-child) { flex-basis: 32px; }
 
 .item {
   display: flex;
