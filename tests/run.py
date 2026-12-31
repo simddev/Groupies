@@ -1604,6 +1604,40 @@ def menu_with_two_lines_of_groups_fits(s):
 
 
 @test
+def menu_shows_its_labels_in_full(s):
+    for spec in ('A* B G{C D}', 'G{A* B} C'):
+        s.setup(spec)
+        state = s.js("const st = await openMenu(); closePopups(); await waitForPopupClosed(); return st;")
+        assert state['cutOff'] == [], state['cutOff']
+
+
+@test
+def popup_fits_on_a_low_screen(s):
+    # With everything half as big again, 512 px are left of the 768 there are.
+    s.setup('A* ' + ' '.join(f'G{n}{{T{n}}}' for n in range(12)))
+    missing = s.js("""
+        const pref = 'layout.css.devPixelsPerPx';
+        Services.prefs.setStringPref(pref, '1.5');
+        try {
+          await sleep(500);
+          const missing = [];
+          for (const open of [openMenu, () => { command('go-to-group'); return waitForPopup(); }]) {
+            await open();
+            const b = popupBrowser();
+            missing.push(Math.round(b.screenY + b.clientHeight - b.closest('panel').getOuterScreenRect().bottom));
+            closePopups(); await waitForPopupClosed();
+          }
+          return missing;
+        } finally {
+          Services.prefs.clearUserPref(pref);
+          await sleep(500);
+        }
+    """)
+    # No more than the empty 16 px at the lower edge.
+    assert max(missing) <= 16, missing
+
+
+@test
 def menu_dims_what_cannot_be_done(s):
     s.setup('A* B')
     state = s.js("return await openMenu();")

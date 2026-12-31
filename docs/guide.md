@@ -237,7 +237,11 @@ Or when it does something else. In each case, another key in the settings helps.
   windows with **Alt+Shift+PageUp** and **PageDown**.
 
 - **They open a menu.** Groupies knows the underlined letters of the menu bar in
-  every language Firefox 162 comes in. A newer Firefox may have changed one.
+  every language Firefox 163 comes in. A newer Firefox may have changed one.
+
+- **A video or another page fills the whole screen.** Firefox then closes the
+  Groupies menu and the lists as soon as they open. Press **Esc** first. In a
+  window made full screen with **F11**, they work.
 
 - **On macOS, ⌥ types a character.** With **⌥** or **⌥⇧** and a letter or digit,
   a text field gets a special character, and the shortcut does not run. The

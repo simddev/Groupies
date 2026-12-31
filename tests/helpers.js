@@ -152,6 +152,7 @@ addMessageListener('test:dump', () => {
       n.querySelector('.label').textContent,
       all(n, 'kbd', k => k.textContent).join(' '),
     ]),
+    cutOff: all(d, '.item .label', n => (n.scrollWidth > n.clientWidth ? n.textContent : '')).filter(Boolean),
     sections: all(d, '#list h2', n => n.textContent),
     chips: visible('groups') ? all(d, '#chips > .chip', n => n.textContent + (n.classList.contains('collapsed') ? '~' : '')) : null,
     legend: all(d, '#groups .explained', n => all(n, 'kbd', k => k.textContent).join(' ') + ': ' + n.lastChild.textContent),

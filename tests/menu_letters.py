@@ -1,10 +1,11 @@
 """Print the table of menu bar letters for extension/defaults.js.
 
-    python3 tests/menu_letters.py FOLDER
+    python3 tests/menu_letters.py FOLDER...
 
-FOLDER holds Firefox's language packs, the .xpi files in the xpi folder of a
-release on https://ftp.mozilla.org/pub/firefox/releases/. Languages that use
-another script need xkbcli, which tells the key a letter is on.
+Each FOLDER holds Firefox's language packs, the .xpi files in the xpi folder of
+a release on https://ftp.mozilla.org/pub/firefox/releases/. A letter counts when
+one of the releases uses it. Languages that use another script need xkbcli,
+which tells the key a letter is on.
 """
 
 import glob
@@ -53,11 +54,12 @@ def latin_key(letter, language):
     return KEYS.get(key.group(1)) if key else None
 
 
-def main(folder):
+def main(folders):
     table = dict(ONLY_IN_LIBREWOLF)
-    for pack in glob.glob(os.path.join(folder, '*.xpi')):
+    for pack in (p for folder in folders for p in glob.glob(os.path.join(folder, '*.xpi'))):
         language = os.path.basename(pack)[:-len('.xpi')]
-        table[language] = {latin_key(letter, language) for letter in access_keys(pack)} - {None}
+        letters = {latin_key(letter, language) for letter in access_keys(pack)} - {None}
+        table[language] = table.get(language, set()) | letters
 
     line = '   '
     for language, letters in sorted(table.items()):
@@ -74,4 +76,4 @@ def main(folder):
 
 
 if __name__ == '__main__':
-    main(sys.argv[1])
+    main(sys.argv[1:])

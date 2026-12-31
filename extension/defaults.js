@@ -11,7 +11,7 @@
 
 // The underlined letters per language. For another script, the Latin letters on
 // the same keys. Printed by tests/menu_letters.py from the language packs of
-// Firefox 162.
+// Firefox 162 and 163.
 const MENU_LETTERS = {
     ach: 'AGKNPUY', af: 'BEHKLPSU', an: 'CEFPSTUV', ar: 'GJLPSU', ast: 'AEFMPSV', az: 'ADFGKPR',
     be: 'AGHJLPTU', bg: 'BFIKMR', br: 'ELNOPRSW', bs: 'BEFPST', ca: 'AEFNPRSV',
@@ -21,7 +21,7 @@ const MENU_LETTERS = {
     fa: 'HJKM', ff: 'BFHKLMPT', fi: 'KMNOPSTY', fr: 'AEFHMNOP', fur: 'CEFJPSV', 'fy-NL': 'BDEHPSWY',
     'ga-IE': 'ACEHILPU', gd: 'CEFHIPS', gl: 'AEFHMPTV', gn: 'BEFPSTV', he: 'EFGPVXZ', hr: 'BDEGPST',
     hsb: 'BDHNPTZ', hu: 'EFKMNPSZ', 'hy-AM': 'DKP', ia: 'ACFIMOPV', id: 'ABEMNPRT', is: 'BEFHKSV',
-    it: 'ACEFMPSV', ka: 'DFIPRSWX', kab: 'AFIMRT', kk: 'AGHKNR', ku: 'ABPRS', lij: 'ABCFIPST',
+    it: 'ACEFMPSV', ka: 'DFIPRSWX', kab: 'AFIMRT', kk: 'ACGHKNR', ku: 'ABPRS', lij: 'ABCFIPST',
     lt: 'AFPRTU', lv: 'DGLPRSV', mk: 'BDEGPST', ms: 'ABEFJP', 'nb-NO': 'BEFHPRSV', nl: 'ABGHLPWX',
     'nn-NO': 'BEFHPRSV', oc: 'AEFMPSU', pl: 'CEHNOPWZ', 'pt-BR': 'AEFHPUVX', 'pt-PT': 'EFIMPTUV',
     rm: 'ACDMPSUV', ru: 'ABCDGP', sat: 'FHPT', sc: 'ACGIMPSV', sk: 'HNOPRSUZ', sl: 'DMOPUVZ',

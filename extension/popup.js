@@ -95,6 +95,11 @@ let told = background?.popupOpened?.(window);
 // bigger than the other views, so it takes its size before anything else.
 if (told && !told.view) document.body.classList.add('menu');
 
+// Firefox lets a popup get 600 px high, and on a low screen cuts off whatever
+// does not fit below the toolbar.
+const maxHeight = Math.max(400, Math.min(600, screen.availHeight - 72));
+document.body.style.setProperty('--max-height', `${maxHeight}px`);
+
 function send(message) {
     return browser.runtime.sendMessage(message);
 }

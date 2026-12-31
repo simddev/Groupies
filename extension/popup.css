@@ -7,7 +7,7 @@ body {
   flex-direction: column;
   gap: 12px;
   width: 440px;
-  max-height: 600px; /* as high as Firefox lets a popup get */
+  max-height: var(--max-height); /* set by the script */
   padding: 16px;
   font: 15px/20px system-ui, sans-serif;
   background: var(--bg);
@@ -25,7 +25,7 @@ body.menu {
 
 /* As high as the menu will be, so that the popup opens in its final size. Set
    by the script, the list keeps its height while it is filtered. */
-.menu.loading { min-height: 566px; }
+.menu.loading { min-height: min(566px, var(--max-height)); }
 .menu > :is(#list, #message:not(.error)) { height: var(--list-height); }
 
 /* Low enough for everything to fit with two lines of groups. */
@@ -175,6 +175,8 @@ h2 > .chip { height: 20px; padding: 0 9px; font-size: 12px; }
   gap: 10px;
   min-width: 0;
 }
+/* The longer labels are on the left. */
+.column:first-child:not(:only-child) { flex-basis: 32px; }
 
 .item {
   display: flex;
