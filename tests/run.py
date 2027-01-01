@@ -866,6 +866,20 @@ def move_picker_creates_a_named_group(s):
 
 
 @test
+def move_picker_new_group_asks_for_a_name(s):
+    s.setup('A* G{B}')
+    # G, then New group.
+    s.js("command('move-to-group'); await waitForPopup(); await popupKeys('ArrowDown', 'Enter');"
+         "await waitForPopup(s => s.nameForm && s.title === 'Name the new group');"
+         "await popupKeys('Next', 'Enter'); await waitForPopupClosed();")
+    s.expect('Next{A*} G{B}')
+    s.js("await setOption('askName', false);")
+    s.setup('A* G{B}')
+    s.js("command('move-to-group'); await waitForPopup(); await popupKeys('ArrowDown', 'Enter'); await waitForPopupClosed();")
+    s.expect('{A*} G{B}')
+
+
+@test
 def move_picker_takes_the_tab_out(s):
     s.setup('G{A* B} C')
     # Only entries here: New group, then Take the tab out.
@@ -1012,6 +1026,47 @@ def typing_goes_to_the_input_from_a_list_that_scrolls(s):
 
 
 @test
+def pointing_at_an_entry_selects_it(s):
+    s.setup('A* G{B} H{C} I{D}')
+    s.js("command('go-to-group'); await waitForPopup(); await popupClick('.item', 2, 0);"
+         "await waitForPopup(s => s.pointsAt.startsWith('I,')); await popupKeys('Enter');"
+         "await until(() => tab('D').selected, 'go to I');")
+
+
+@test
+def an_error_shows_and_another_group_can_be_chosen(s):
+    s.setup('A* G{B} H{C}')
+    message = s.js("command('close-group'); await waitForPopup();"
+                   # G is gone before it is chosen.
+                   "gBrowser.removeTab(tab('B')); await popupKeys('Enter');"
+                   "const { message } = await waitForPopup(s => s.message);"
+                   "await popupKeys('h', 'Enter'); await waitForPopupClosed(); return message;")
+    assert message, 'nothing says that it did not work'
+    s.expect('A*')
+
+
+@test
+def unnamed_groups_have_a_name_in_lists(s):
+    s.setup('A* {B C} ~{D} G{E}')
+    chips, found, listed, title = s.js("""
+        const { chips } = await openMenu();
+        await popupKeys('unnamed');
+        const { list } = await waitForPopup(s => s.input === 'unnamed');
+        closePopups(); await waitForPopupClosed();
+        command('move-group');
+        const { list: listed } = await waitForPopup();
+        await popupKeys('Enter');
+        const { title } = await waitForPopup(s => s.title !== 'Move a group');
+        return [chips, list, listed, title];
+    """)
+    assert chips == ['1', '2~', '3G'], chips
+    assert found == ['>Go to the unnamed group, 2 tabs, Ctrl+Shift+1',
+                     'Go to the unnamed group, collapsed, 1 tab, Ctrl+Shift+2'], found
+    assert listed == ['>Unnamed group, 2 tabs', 'Unnamed group, collapsed, 1 tab', 'G, 1 tab'], listed
+    assert title == 'Move the group 1', title
+
+
+@test
 def popup_opens_quickly(s):
     s.setup('A* G{B} H{C}')
     times = s.js("const out = [];"
@@ -1142,6 +1197,18 @@ def new_group_asks_for_a_name(s):
     s.js("command('new-group'); await waitForPopup(); await popupKeys('Research', 'Enter');"
          "await waitForPopupClosed();")
     s.expect('A Research{B*}')
+
+
+@test
+def typing_before_the_popup_asks_for_the_name(s):
+    s.setup('A* B')
+    s.js("await keysWhileLoading('new-group', 'Fast');"
+         "await until(() => gBrowser.tabGroups[0]?.label === 'Fast', 'the name');"
+         "await popupKeys('er', 'Enter'); await waitForPopupClosed();")
+    s.expect('Faster{A*} B')
+    s.setup('A* B')
+    s.js("await keysWhileLoading('new-group', 'Work', 'Enter'); await waitForPopupClosed();")
+    s.expect('Work{A*} B')
 
 
 @test
@@ -1540,6 +1607,30 @@ def toolbar_menu_runs_a_command(s):
 
 
 @test
+def menu_creates_a_group_and_asks_for_its_name(s):
+    s.setup('A B*')
+    s.js("await openMenu(); await popupKeys('Enter');"
+         "await waitForPopup(s => s.nameForm && s.title === 'Name the new group');"
+         "await popupKeys('Work', 'Enter'); await waitForPopupClosed();")
+    s.expect('A Work{B*}')
+    s.js("await setOption('askName', false);")
+    s.setup('A B*')
+    s.js("await openMenu(); await popupKeys('Enter'); await waitForPopupClosed();")
+    s.expect('A {B*}')
+
+
+@test
+def menu_works_on_all_selected_tabs(s):
+    s.setup('A* B G{C} H{D}')
+    state = s.js("for (const n of ['B', 'C']) gBrowser.addToMultiSelectedTabs(tab(n)); await sleep(100);"
+                 "const state = await openMenu(); await popupKeys('new group', 'Enter');"
+                 "await waitForPopup(s => s.nameForm); await popupKeys('Three', 'Enter');"
+                 "await waitForPopupClosed(); return state;")
+    assert state['sections'][0] == '3 selected tabs', state
+    s.expect('Three{A* B C} H{D}')
+
+
+@test
 def toolbar_menu_opens_a_picker(s):
     s.setup('A* G~{B}')
     # A is not in a group, so the list opens in place, without the text typed.
@@ -1818,10 +1909,28 @@ def options_rejects_bad_combinations(s):
     assert row['status'] == wanted, row
     s.js("press('k', ['Control', 'Alt', 'Shift']);"
          "await optWait('Collapse', r => r.status === 'Use at most two modifier keys.', 'an error');")
+    s.js("press('\"', ['Control', 'Shift']);"
+         "await optWait('Collapse', r => r.status === 'That key cannot be used in a shortcut.', 'an error');")
+    if not MAC:
+        s.js("press('k', ['Meta']); await optWait('Collapse', r => r.status.includes('Super'), 'an error');")
     row = s.js("shortcut('Alt+Shift+N');"
                "return await optWait('Collapse', r => r.status.includes('already used for'), 'an error');")
     assert row['recording'], 'still recording after errors'
     s.js("press('Escape'); await optWait('Collapse', r => !r.recording && r.status === '', 'the end');")
+
+
+@test
+def options_with_the_keyboard(s):
+    # Two checkboxes, then the shortcuts.
+    s.js("await openOptions(); for (let i = 0; i < 3; i++) press('Tab');"
+         "for (const key of ['Enter', ' ']) {"
+         "  press(key); await optWait('Create', r => r.recording, 'recording');"
+         "  press('Escape'); await optWait('Create', r => !r.recording && r.shortcut === 'Alt+Shift+N', 'the end');"
+         "}"
+         # Tab goes on to the next one, and the first keeps its shortcut.
+         "press('Enter'); await optWait('Create', r => r.recording, 'recording'); press('Tab');"
+         "await optWait('Create', r => !r.recording && r.shortcut === 'Alt+Shift+N', 'the end');"
+         "press('Enter'); await optWait('Open a new tab', r => r.recording, 'recording the next one');")
 
 
 @test
@@ -1979,6 +2088,12 @@ def options_shows_the_version_and_where_to_get_help(s):
 
 
 @test
+def options_opens_the_list_of_all_add_ons(s):
+    s.js("await openOptions(); await optClick('#firefox-editor', 0);"
+         "await until(() => gBrowser.selectedBrowser.currentURI.spec === 'about:addons', 'the list of Firefox');")
+
+
+@test
 def options_ask_name_setting(s):
     s.js("await setOption('askName', true); await openOptions();")
     state = s.js("return await optState();")
@@ -2076,6 +2191,25 @@ def defaults_avoid_the_menu_letters_of_the_language(s):
     assert german == {**chosen, 'new-tab': 'Alt+Shift+Q', 'rename-group': 'Alt+Shift+F',
                       'next-group': 'Alt+Shift+J'}, german
     assert english == chosen, english
+
+
+@test_menu_letters
+def options_reset_restores_the_key_for_the_language(s):
+    # Firefox itself knows only the one in the manifest, which opens a menu here.
+    s.setup('A*')
+    try:
+        s.js(RELOAD + """
+            win.localesBefore = { availableLocales, requestedLocales };
+            Services.locale.availableLocales = ['fr', ...availableLocales];
+            Services.locale.requestedLocales = ['fr'];
+            await (await AddonManager.getAddonByID(ext.id)).reload(); await sleep(700);
+            await setShortcut('new-group', 'Ctrl+Alt+K');
+        """)
+        row = s.js("await openOptions(); await optClick('.reset', 0);"
+                   "return await optWait('Create', r => r.shortcut !== 'Ctrl+Alt+K' && r.status.startsWith('Saved'), 'the default');")
+        assert row['shortcut'] == 'Alt+Shift+Q' and not row['reset'], row
+    finally:
+        s.js("Object.assign(Services.locale, win.localesBefore);" + RELOAD + "await resetShortcuts(); await restart();")
 
 
 @test
