@@ -87,7 +87,8 @@ async function startClean() {
   // The same command again within a second counts as a key held down. With
   // another one in between, even one that does not exist, it does not.
   command('none');
-  for (const [name, value] of [['askName', true], ['collapseOthers', false]]) {
+  const settings = { askName: true, collapseOthers: false, collapseAlways: false };
+  for (const [name, value] of Object.entries(settings)) {
     if ((await getOption(name) ?? value) !== value) await setOption(name, value);
   }
   for (const { name, shortcut } of await ext.shortcuts.allCommands()) {
@@ -403,6 +404,20 @@ function command(name) {
   ext.shortcuts.onCommand(name);
 }
 
+// Clicks a tab in the tab strip with the mouse. It does not stay there, as Firefox
+// would show a preview of the tab, which takes the next Esc key.
+function clickTab(name) {
+  const box = tab(name).getBoundingClientRect();
+  const at = [box.left + box.width / 2, box.top + box.height / 2];
+  const mouse = (type, ...where) => {
+    if (win.synthesizeMouseEvent) win.synthesizeMouseEvent(type, ...where, { button: 0, clickCount: 1 });
+    else win.windowUtils.sendMouseEvent(type, ...where, 0, 1, 0);
+  };
+  mouse('mousedown', ...at);
+  mouse('mouseup', ...at);
+  mouse('mousemove', win.innerWidth / 2, win.innerHeight / 2);
+}
+
 // Counts how often each group collapses or expands while fn runs, and how long
 // it takes until the first one does.
 async function countFlips(fn) {
@@ -618,9 +633,11 @@ addMessageListener('opt:dump', () => {
     reset: !r.querySelector('.reset').hidden,
     box: r.parentElement.id,
   }));
-  const checks = Object.fromEntries([...content.document.querySelectorAll('[type=checkbox]')].map(c => [c.id, c.checked]));
+  const boxes = [...content.document.querySelectorAll('[type=checkbox]')];
+  const checks = Object.fromEntries(boxes.map(c => [c.id, c.checked]));
+  const greyedOut = boxes.filter(c => c.disabled).map(c => c.id);
   const footer = [...content.document.querySelectorAll('footer > *')].map(n => [n.textContent, n.getAttribute('href')]);
-  sendAsyncMessage('opt:dumped', { rows, checks, footer });
+  sendAsyncMessage('opt:dumped', { rows, checks, greyedOut, footer });
 });
 addMessageListener('opt:click', ({ data }) => {
   const el = content.document.querySelectorAll(data.selector)[data.index];

@@ -64,6 +64,8 @@ show the shortcuts you have, and every one of them can be changed or removed.
 - **Going to a group** takes you to the tab you used last in it.
 - **Closing a group** with its tabs can be undone with **Ctrl+Shift+T**, or
   **⌘⇧T** on macOS. To undo ungrouping, press its shortcut again and **Enter**.
+- **One expanded group at a time**, if you like: turn that on in the settings, and
+  the others collapse when you go to a group.
 - **The settings** test each new shortcut, because Firefox, another add-on or the
   desktop may already use it.
 

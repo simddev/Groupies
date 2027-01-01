@@ -1530,6 +1530,99 @@ def going_to_a_group_can_collapse_the_others(s):
     s.expect('A G~{B} H{C +*}')
 
 
+ALWAYS = "for (const name of ['collapseOthers', 'collapseAlways']) await setOption(name, true);"
+
+
+@test
+def switching_tabs_can_collapse_the_others(s):
+    s.setup('A* G{B} H~{C D} I{E}')
+    s.js(ALWAYS)
+    for do, strip in (
+            ("clickTab('B');", 'A G{B*} H~{C D} I~{E}'),
+            # In no group: this leaves them all as they are.
+            ("clickTab('A');", 'A* G{B} H~{C D} I~{E}'),
+            ("await focusPage(); press('Tab', ['Control']);", 'A G{B*} H~{C D} I~{E}'),
+            # From the address bar or a list, Firefox goes to tabs that do not show.
+            ("gBrowser.selectedTab = tab('D');", 'A G~{B} H{C D*} I~{E}'),
+            # In the group already: it still is the only one.
+            ("command('toggle-group-1'); await sleep(150); clickTab('C');", 'A G~{B} H{C* D} I~{E}'),
+            # Firefox goes on to a tab of the group when one closes.
+            ("command('toggle-group-3'); await sleep(150); gBrowser.removeTab(tab('C'), { animate: false });", 'A G~{B} H{D*} I~{E}')):
+        s.js(f"{do} await until(() => strip() === args[0], args[0]).catch(() => {{}}); await sleep(400);", strip)
+        s.expect(strip, do)
+
+
+@test
+def switching_tabs_waits_for_the_mouse_button(s):
+    # Firefox switches as soon as it goes down. The tab stays where it is until
+    # the button is up again.
+    s.setup('A G{B} H{C} D*')
+    s.js(ALWAYS)
+    count = s.js("return countFlips(async () => { clickTab('C');"
+                 "await until(() => gBrowser.tabGroups[0].collapsed, 'G to collapse'); await sleep(400); });")
+    assert count['flips'] == {'G': 1, 'H': 0} and count['first'] >= 250, count
+
+
+@test
+def switching_tabs_quickly_collapses_once(s):
+    for _ in range(3):
+        s.js("await setOption('collapseAlways', false);")
+        s.setup('A* G{B} H{C} I{D}')
+        s.js(ALWAYS)
+        count = s.js("return countFlips(async () => { for (const n of 'BCDBC') { gBrowser.selectedTab = tab(n); await sleep(90); }"
+                     "await until(() => gBrowser.tabGroups[2].collapsed, 'I to collapse'); await sleep(500); });")
+        s.expect('A G~{B} H{C*} I~{D}')
+        # A computer that gets stuck in between is not that quick, so try again.
+        if count['flips'] == {'G': 1, 'H': 0, 'I': 1}:
+            return
+    raise AssertionError(count)
+
+
+@test
+def collapsing_right_after_switching_tabs_counts(s):
+    for do, strip in (
+            ('toggle-group-3', 'A G{B*} H~{C} I{D}'),
+            ('collapse-group', 'A G~{B*} H~{C} I~{D}'),
+            ('toggle-all-groups', 'A G~{B*} H~{C} I~{D}')):
+        s.js("await setOption('collapseAlways', false);")
+        s.setup('A* G{B} H{C} I~{D}')
+        s.js(ALWAYS)
+        s.js("gBrowser.selectedTab = tab('B'); command(args[0]); await sleep(800);", do)
+        s.expect(strip, do)
+
+
+@test
+def switching_tabs_collapses_nothing_by_itself(s):
+    for options in ([], ['collapseOthers'], ['collapseAlways']):
+        s.js("for (const name of ['collapseOthers', 'collapseAlways']) await setOption(name, args[0].includes(name));", options)
+        s.setup('A* G{B} H~{C} I{D}')
+        s.js("for (const n of 'BC') { gBrowser.selectedTab = tab(n); await sleep(500); }")
+        s.expect('A G{B} H~{C*} I{D}', options)
+
+
+@test
+def switching_tabs_in_two_windows_at_once(s):
+    s.setup('A* G{B} H{C}')
+    s.js(ALWAYS)
+    here, there = s.js("""
+        return inNewWindow({}, async w => {
+          const [D, E] = ['D', 'E'].map(name => {
+            const t = w.gBrowser.addTrustedTab('about:blank');
+            t.setAttribute('test-name', name);
+            w.gBrowser.addTabGroup([t], { label: name + '1' });
+            return t;
+          });
+          await sleep(400);
+          w.gBrowser.selectedTab = E;
+          gBrowser.selectedTab = tab('B');
+          await until(() => D.group.collapsed && tab('C').group.collapsed, 'one group to collapse in each window');
+          await sleep(300);
+          return [strip(), strip(w)];
+        });
+    """)
+    assert here == 'A G{B*} H~{C}' and there == '+ D1~{D} E1{E*}', (here, there)
+
+
 @test
 def go_picker_starts_on_the_group_used_last(s):
     s.setup('G{A} H{B*} I{C}')
@@ -2107,7 +2200,7 @@ def options_rejects_bad_combinations(s):
 
 @test
 def options_with_the_keyboard(s):
-    # Two checkboxes, then the shortcuts.
+    # Two checkboxes and one that is greyed out, then the shortcuts.
     s.js("await openOptions(); for (let i = 0; i < 3; i++) press('Tab');"
          "for (const key of ['Enter', ' ']) {"
          "  press(key); await optWait('Create', r => r.recording, 'recording');"
@@ -2293,7 +2386,7 @@ def options_opens_the_list_of_all_add_ons(s):
 def options_ask_name_setting(s):
     s.js("await setOption('askName', true); await openOptions();")
     state = s.js("return await optState();")
-    assert state['checks'] == {'askName': True, 'collapseOthers': False}, state
+    assert state['checks'] == {'askName': True, 'collapseOthers': False, 'collapseAlways': False}, state
     s.js("await optClick('#askName', 0); await sleep(300);")
     stored = s.js("return getOption('askName');")
     assert stored is False, stored
@@ -2314,6 +2407,27 @@ def options_collapse_others_setting(s):
     s.setup('A* G{B} H{C}')
     s.js("command('group-1'); await until(() => gBrowser.tabGroups[1].collapsed, 'the other group to collapse');")
     s.expect('A G{B*} H~{C}')
+
+
+@test
+def options_collapse_always_setting(s):
+    # It is there only for those who have the one above it.
+    states = s.js("""
+        const states = [];
+        const look = async () => { await sleep(300); const { checks, greyedOut } = await optState(); states.push([checks.collapseAlways, greyedOut]); };
+        await openOptions(); await look();
+        for (const box of ['collapseOthers', 'collapseAlways', 'collapseOthers', 'collapseOthers']) { await optClick('#' + box, 0); await look(); }
+        return states;
+    """)
+    greyed_out = ['collapseAlways']
+    assert states == [[False, greyed_out], [False, []], [True, []], [True, greyed_out], [True, []]], states
+    s.setup('A* G{B} H{C}')
+    s.js("gBrowser.selectedTab = tab('B'); await until(() => gBrowser.tabGroups[1].collapsed, 'the other group to collapse');")
+    s.expect('A G{B*} H~{C}')
+    # The page shows what is stored when it opens.
+    s.js("await setOption('collapseOthers', false); await openOptions();")
+    state = s.js("return await optState();")
+    assert state['checks']['collapseAlways'] and state['greyedOut'] == greyed_out, state
 
 
 # ── Default shortcuts ───────────────────────────────────────────────────────

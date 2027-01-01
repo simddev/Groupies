@@ -2,7 +2,9 @@
 
 // Shared by the background, the popup and the settings page.
 
-const DEFAULT_SETTINGS = { askName: true, collapseOthers: false };
+// Each has a checkbox on the settings page. collapseAlways does nothing without
+// collapseOthers.
+const DEFAULT_SETTINGS = { askName: true, collapseOthers: false, collapseAlways: false };
 
 const platform = browser.runtime.getPlatformInfo().then(info => info.os);
 

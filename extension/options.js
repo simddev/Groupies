@@ -321,6 +321,11 @@ async function init() {
         box.checked = value;
         box.addEventListener('change', () => browser.storage.local.set({ [name]: box.checked }));
     }
+    // The second of these goes further than the first, and is nothing without it.
+    const [others, always] = ['collapseOthers', 'collapseAlways'].map(id => document.getElementById(id));
+    const showAlways = () => { always.disabled = !others.checked; };
+    others.addEventListener('change', showAlways);
+    showAlways();
 
     document.getElementById('firefox-editor').addEventListener('click', () => {
         browser.commands.openShortcutSettings();

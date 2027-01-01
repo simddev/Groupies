@@ -119,6 +119,32 @@ async function goToGroup(groupId, { expand }) {
     if (settings.collapseOthers) await setCollapsed(group.windowId, true, groupId);
 }
 
+// With both options for it, switching to a tab of a group in any other way does
+// the same: the group expands and all others collapse. Not right away, as Firefox
+// switches tabs while the mouse button is still down, and the tab would slip away
+// from under it. And only once for several quick switches.
+const ARRIVE_WAIT = 300;
+const arriving = new Map();  // window id -> timer
+
+browser.tabs.onActivated.addListener(({ windowId }) => {
+    clearTimeout(arriving.get(windowId));
+    if (!settings.collapseOthers || !settings.collapseAlways) return;
+    const before = new Map(collapsedById);
+    arriving.set(windowId, setTimeout(() => {
+        arriving.delete(windowId);
+        arrive(windowId, before).catch(error => console.error('Groupies: could not collapse the other groups.', error));
+    }, ARRIVE_WAIT));
+});
+
+// A group that was collapsed or expanded since the switch stays that way.
+async function arrive(windowId, before) {
+    const [tab, groups] = await Promise.all([activeTab(windowId), groupsOf(windowId)]);
+    if (!tab || tab.groupId === NO_GROUP) return;  // no tab: the window has closed
+    const isCurrent = g => g.id === tab.groupId;
+    const wrong = groups.filter(g => g.collapsed === isCurrent(g) && g.collapsed === before.get(g.id));
+    await Promise.all(wrong.map(g => browser.tabGroups.update(g.id, { collapsed: !g.collapsed })));
+}
+
 // Where a group can go in its tab strip, as the index its first tab gets. One
 // place is a tab, a split view or a whole group. Hidden tabs do not count: a
 // group that moves past one seems not to move at all.

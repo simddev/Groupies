@@ -114,10 +114,17 @@ tab you are on.
 **Alt+Shift+Home** collapses all groups of the window. When all of them are
 collapsed, it expands them all.
 
-To have only one expanded group at a time, turn on **Collapse the other groups
-when Groupies takes you to a group** in the settings. That group then expands and
-all others collapse. This includes next and previous. Going to a group without
-Groupies, or collapsing and expanding one yourself, leaves the others alone.
+### One expanded group at a time
+
+Turn on **Collapse the other groups when Groupies takes you to a group** in the
+settings. That group then expands and all others collapse. This includes next and
+previous.
+
+To get the same when you click a tab or press **Ctrl+Tab**, turn on **Also when you
+switch tabs with the mouse or Ctrl+Tab** below it. It works for every other way to
+switch tabs as well, a moment after you arrive. Going to a tab that is in no group
+changes nothing, and a group that you expand or collapse yourself stays that way
+until you switch tabs again.
 
 ## Tabs and groups
 

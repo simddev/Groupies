@@ -103,6 +103,8 @@ a, button.link, .reset {
   cursor: pointer;
 }
 .check + .check { margin-top: 6px; }
+.check.sub { margin-left: 24px; }
+.check:has(:disabled) { color: var(--muted); cursor: default; }
 
 footer {
   display: flex;
