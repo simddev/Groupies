@@ -1749,6 +1749,23 @@ def menu_finds_a_group_by_its_number(s):
 
 
 @test
+def menu_collapses_and_expands_all_groups(s):
+    s.setup('A* G{B} H~{C} I{D}')
+    lists = s.js('''
+        const lists = [];
+        for (const collapsed of [true, false]) {
+          await openMenu(); await popupKeys('all groups');
+          lists.push((await popupState()).list);
+          await popupKeys('Enter');
+          await until(() => gBrowser.tabGroups.every(g => g.collapsed === collapsed), 'all groups'); await waitForPopupClosed();
+        }
+        return lists;
+    ''')
+    # Once all are collapsed, only expanding is left to do.
+    assert lists == [['>Collapse all groups', 'Expand all groups'], ['xCollapse all groups', '>Expand all groups']], lists
+
+
+@test
 def menu_finds_the_actions_it_does_not_show(s):
     s.setup('A G{B*} C')
     state = s.js("const st = await openMenu(); await popupKeys('to the ri');"
@@ -1821,8 +1838,8 @@ def menu_dims_what_cannot_be_done(s):
     s.js("await popupKeys('ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowDown');"
          "await waitForPopup(s => s.pointsAt === 'Open the settings to change shortcuts');"
          "await popupKeys('ArrowDown'); await waitForPopup(s => s.pointsAt.startsWith('Create'));"
-         "await popupKeys('collapse'); const { list } = await waitForPopup(s => s.list?.length === 1);"
-         "if (!list[0].startsWith('xCollapse')) throw new Error(list[0]);"
+         "await popupKeys('collapse'); const { list } = await waitForPopup(s => s.list?.length === 2);"
+         "if (!list.every(e => e.startsWith('xCollapse'))) throw new Error(list);"
          "await popupKeys('Enter'); await sleep(200);"
          "if (!popupOpen()) throw new Error('Enter closed the popup');")
     s.expect('A* B')

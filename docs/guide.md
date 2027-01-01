@@ -49,6 +49,8 @@ for each action. So does the Groupies button in the toolbar.
   that has nothing to act on right now is dimmed.
 - Type to find an action or a group: **read** and **Enter** take you to a group
   called Reading list. So does its number.
+- Some actions are found only by typing, such as **Collapse all groups** and
+  **Expand all groups**.
 - **Settings** is the last entry, so **Up** and **Enter** open it.
 
 Firefox puts new extensions in the Extensions menu (the puzzle piece). Pin

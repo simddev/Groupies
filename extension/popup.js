@@ -277,6 +277,8 @@ function fillMenu() {
         ...menuItems(TAB_ACTIONS, 'orange'),
         ...menuItems(GROUP_ACTIONS, 'violet'),
         ...menuItems(HIDDEN_ACTIONS, 'violet'),
+        allGroupsItem('Collapse all groups', true),
+        allGroupsItem('Expand all groups', false),
         ...menuItems(GO_ACTIONS, 'cyan'),
         ...menuItems(WINDOW_ACTIONS, 'violet'),
     ];
@@ -315,6 +317,18 @@ function menuItems(actions, tone) {
             choose: isPossible(name) ? () => chooseCommand(name) : null,
         };
     });
+}
+
+// Collapses or expands all groups of the window.
+function allGroupsItem(label, collapsed) {
+    return {
+        icon: 'all',
+        tone: 'violet',
+        label,
+        choose: ctx.groups.some(g => g.collapsed !== collapsed)
+            ? () => act({ action: 'all', windowId: ctx.windowId, collapsed })
+            : null,
+    };
 }
 
 function settingsItem() {
