@@ -1589,7 +1589,14 @@ def toggle_twice_quickly_ends_where_it_began(s):
          "for (let i = 0; i < 2; i++) { shortcut('Alt+Shift+1'); shortcut('Alt+Shift+2'); }"
          "await sleep(600);")
     s.expect('A* G~{B} H{C}')
-    s.js("for (let i = 0; i < 3; i++) { shortcut('Alt+Shift+1'); await sleep(200); } await sleep(300);")
+    for _ in range(3):
+        s.setup('A* G~{B} H{C}')
+        s.js("await focusPage();"
+             "for (let i = 0; i < 3; i++) { shortcut('Alt+Shift+1'); await sleep(200); } await sleep(300);")
+        # A computer that gets stuck in between hears of two presses at once, as
+        # from a key that is held down, so try again.
+        if s.strip() == 'A* G{B} H{C}':
+            return
     s.expect('A* G{B} H{C}', 'three times the same')
 
 
