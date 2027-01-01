@@ -282,8 +282,11 @@ function askForTestPress(name, shortcut) {
 
 function stopTest() {
     if (!testing) return;
-    clearTimeout(testing.timer);
+    const { name, timer } = testing;
+    clearTimeout(timer);
     testing = null;
+    // From now on, a press does its job. The warning that none arrived stays.
+    if (!rows.get(name).status.classList.contains('error')) setStatus(name, 'Saved.');
     port.postMessage({ type: 'verify', command: null });
 }
 

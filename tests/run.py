@@ -1878,6 +1878,25 @@ def options_test_press_only_counts_on_the_settings_page(s):
 
 
 @test
+def options_another_change_ends_the_test_press(s):
+    s.setup('G{A* C}')
+    first, second = s.js(f"""
+        const page = await openOptions();
+        gBrowser.addTabGroup([page], {{ label: 'S' }}); await sleep(300);
+        for (const [label, index, keys] of [['Collapse', {COLLAPSE_ROW}, 'Ctrl+Alt+K'], ['Expand', {COLLAPSE_ROW + 1}, 'Ctrl+Alt+J']]) {{
+          await optClick('.shortcut', index); await optWait(label, r => r.recording, 'recording');
+          shortcut(keys); await optWait(label, r => r.status.startsWith('Saved. Press'), 'saved');
+        }}
+        const first = (await optRow('Collapse')).status;
+        shortcut('Ctrl+Alt+J'); await optWait('Expand', r => r.status === 'Works.', 'the test press of the second');
+        // The first one is in use already.
+        shortcut('Ctrl+Alt+K'); await until(() => page.group.collapsed, 'collapse');
+        return [first, (await optRow('Collapse')).status];
+    """)
+    assert first == second == 'Saved.', (first, second)
+
+
+@test
 def options_menu_shortcut_is_confirmed_by_the_menu(s):
     s.setup('A* G{B}')
     before, after = s.js("""
