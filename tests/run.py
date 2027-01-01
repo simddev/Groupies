@@ -952,6 +952,26 @@ def ungroup_picker_when_not_in_a_group(s):
 
 
 @test
+def a_number_chooses_its_group_in_a_list(s):
+    for number, strip in (('2', 'G{B} H{A* C} I{D}'), ('9', 'G{B} H{C} I{A* D}')):
+        s.setup('A* G{B} H{C} I{D}')
+        state = s.js("command('move-to-group'); await waitForPopup(); await popupKeys(args[0]);"
+                     "const st = await popupState(); await popupKeys('Enter');"
+                     "await until(() => tab('A').group, 'move'); await waitForPopupClosed(); return st;", number)
+        assert state['list'][1:] == [f'New group "{number}"'], state
+        s.expect(strip, number)
+
+
+@test
+def a_number_comes_before_names_that_have_it(s):
+    s.setup('A* Trip2027{B} H{C} I{D}')
+    state = s.js("command('go-to-group'); await waitForPopup(); await popupKeys('2');"
+                 "const st = await popupState(); await popupKeys('Enter');"
+                 "await until(() => tab('C').selected, 'go to H'); await waitForPopupClosed(); return st;")
+    assert [e.split(',')[0] for e in state['list']] == ['>H', 'Trip2027'], state
+
+
+@test
 def picker_escape_changes_nothing(s):
     s.setup('A* G{B}')
     s.js("command('close-group'); await waitForPopup(); await popupKeys('Escape'); await waitForPopupClosed();")
@@ -1719,6 +1739,13 @@ def menu_opens_while_groupies_is_starting(s):
           await inBackground('w.popupOpened = w.saved; delete w.saved;');
         }
     """)
+
+
+@test
+def menu_finds_a_group_by_its_number(s):
+    s.setup('A* G{B} H{C}')
+    s.js("await openMenu(); await popupKeys('2', 'Enter');"
+         "await until(() => tab('C').selected, 'go to H'); await waitForPopupClosed();")
 
 
 @test

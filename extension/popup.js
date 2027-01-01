@@ -417,7 +417,7 @@ function showPicker(mode) {
     }
 
     const fill = () => fillPicker(mode, groups, input.value);
-    showInput(mode === 'move' ? 'Filter, or name a new group' : 'Filter groups', fill);
+    showInput(mode === 'move' ? 'Type a name or number, or a new name' : 'Type a name or number', fill);
     fill();
     showHint(['↑ ↓', 'move'], ['Enter', 'choose'], ['Esc', 'close']);
 }
@@ -495,13 +495,13 @@ function selectGroup(list, isBetter) {
     select(items.indexOf(best));
 }
 
-// The entries with the text in them, first those where a word starts with it.
+// The entries with the text in them: first the group with that number, then those
+// where a word starts with it.
 function matching(entries, text) {
     const query = text.trim().toLowerCase();
+    const isNumber = ({ group }) => group && hasNumber(group, Number(query));
     const has = part => ({ label, short = '' }) => ` ${label}\n ${short}`.toLowerCase().includes(part);
-    const found = entries.filter(has(query));
-    const better = found.filter(has(` ${query}`));
-    return [...better, ...found.filter(entry => !better.includes(entry))];
+    return [...new Set([isNumber, has(` ${query}`), has(query)].flatMap(fits => entries.filter(fits)))];
 }
 
 function groupItem(mode, group) {
@@ -539,6 +539,11 @@ function groupNumber(group) {
     const place = ctx.groups.findIndex(g => g.id === group.id) + 1;
     if (place <= 8) return place;
     return place === ctx.groups.length ? 9 : null;
+}
+
+// As with the shortcuts, 9 is the last group however many there are.
+function hasNumber(group, number) {
+    return groupNumber(group) === number || (number === 9 && ctx.groups.at(-1).id === group.id);
 }
 
 function groupShortcut(group, prefix) {

@@ -48,7 +48,7 @@ for each action. So does the Groupies button in the toolbar.
 - The arrow keys move through the actions and **Enter** runs one. An action
   that has nothing to act on right now is dimmed.
 - Type to find an action or a group: **read** and **Enter** take you to a group
-  called Reading list.
+  called Reading list. So does its number.
 - **Settings** is the last entry, so **Up** and **Enter** open it.
 
 Firefox puts new extensions in the Extensions menu (the puzzle piece). Pin
@@ -61,8 +61,8 @@ away on the group of the current tab. When that is not possible, because the tab
 is not in a group or its group is already collapsed or expanded, a small list of
 the window's groups opens instead:
 
-- Type to filter it, **Up**/**Down** to move, **Enter** to choose, **Esc** to
-  close.
+- Type a part of the name or the number of a group, or use **Up** and **Down**.
+  **Enter** chooses, **Esc** closes the list. **9** is the last group.
 - Collapse lists the expanded groups, Expand the collapsed ones. When there is
   more than one, **All groups** at the end does them all.
 - Groups appear in tab strip order, with their number, color and how many tabs
@@ -74,7 +74,7 @@ the window's groups opens instead:
 ### By number
 
 Groups count from the left, or from the top with vertical tabs, in the window
-you are in. The menu shows the number of each group.
+you are in. The menu and the lists show the number of each group.
 
 **Ctrl+Shift** and a number from **1** to **8** takes you to the group: to the
 tab you used last in it, or to its first tab if you have not used any yet. Press
@@ -139,7 +139,8 @@ opened it from.
 ### Moving tabs
 
 **Alt+Shift+M** always opens the list, with every group of the window except the
-tab's own. Below the groups:
+tab's own. **Alt+Shift+M**, **2** and **Enter** move the tab to the second group.
+Below the groups:
 
 - **New group** moves the tab into a new group. When no group matches what
   you typed, **Enter** creates the new group with that name.

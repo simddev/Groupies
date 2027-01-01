@@ -57,8 +57,8 @@ show the shortcuts you have, and every one of them can be changed or removed.
 ## How it works
 
 - **It acts on the group you are in.** When that is not possible, a list of the
-  window's groups opens: type to filter it, and press **Enter**.
-- **Groups have numbers**, counted from the left. The menu shows them.
+  window's groups opens: type a name or a number, and press **Enter**.
+- **Groups have numbers**, counted from the left. The menu and the lists show them.
 - **Going to a group** takes you to the tab you used last in it.
 - **Closing a group** with its tabs can be undone with **Ctrl+Shift+T**, or
   **⌘⇧T** on macOS.
