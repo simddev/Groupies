@@ -657,6 +657,7 @@ function renderSwatches(current, onPick) {
         button.title = color[0].toUpperCase() + color.slice(1);
         button.dataset.color = color;
         button.setAttribute('role', 'radio');
+        button.addEventListener('mousedown', e => e.preventDefault());  // the input box keeps the focus
         button.addEventListener('click', () => pick(color));
         return button;
     });
@@ -866,10 +867,17 @@ function keepInputFocused() {
     if (document.activeElement === document.body && !$('input-row').hidden) input.focus();
 }
 
+function isText(e) {
+    return e.key.length === 1 && e.key !== ' ' && !withModifier(e);
+}
+
 window.addEventListener('focus', keepInputFocused);
 
 document.addEventListener('keydown', e => {
-    keepInputFocused();
+    // Tab gives the focus to a color, or to a list that is long enough to scroll.
+    // Their keys work there, but text still goes to the input box.
+    if (isText(e)) input.focus();
+    else keepInputFocused();
     if (onUndo && isUndo(e)) {
         e.preventDefault();
         onUndo();

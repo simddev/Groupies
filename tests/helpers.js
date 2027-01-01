@@ -169,27 +169,36 @@ addMessageListener('test:dump', () => {
     height: d.body.offsetHeight,
   });
 });
+// The mouse is on the screen, whatever the popup shows there by the next click.
+const middleOf = el => {
+  const box = el.getBoundingClientRect();
+  return [content.mozInnerScreenX + box.left + box.width / 2, content.mozInnerScreenY + box.top + box.height / 2];
+};
+const mouse = (type, [x, y], clickCount) => {
+  const at = [x - content.mozInnerScreenX, y - content.mozInnerScreenY];
+  if (content.synthesizeMouseEvent) content.synthesizeMouseEvent(type, ...at, { button: 0, clickCount });
+  else content.windowUtils.sendMouseEvent(type, ...at, 0, clickCount, 0);
+};
+const click = (at, clickCount) => {
+  mouse('mousedown', at, clickCount);
+  mouse('mouseup', at, clickCount);
+};
+// Points at an element and clicks it that many times.
 addMessageListener('test:click', ({ data: { selector, index, times } }) => {
   const el = content.document.querySelectorAll(selector)[index];
-  for (let i = 0; el && i < times; i++) el.click();
+  if (el) {
+    const at = middleOf(el);
+    mouse('mousemove', at, 0);
+    for (let i = 1; i <= times; i++) click(at, i);
+  }
   sendAsyncMessage('test:clicked', !!el);
 });
-// A double click with the mouse on the entry with a label. The second click is at
-// the same place on the screen, whatever the popup shows there by then.
+// A double click on the entry with a label.
 addMessageListener('test:double-click', ({ data: label }) => {
   const nodes = [...content.document.querySelectorAll('.item')];
-  const box = nodes.find(n => n.querySelector('.label').textContent === label).getBoundingClientRect();
-  const x = content.mozInnerScreenX + box.left + box.width / 2;
-  const y = content.mozInnerScreenY + box.top + box.height / 2;
-  const click = clickCount => {
-    for (const type of ['mousedown', 'mouseup']) {
-      const at = [x - content.mozInnerScreenX, y - content.mozInnerScreenY];
-      if (content.synthesizeMouseEvent) content.synthesizeMouseEvent(type, ...at, { button: 0, clickCount });
-      else content.windowUtils.sendMouseEvent(type, ...at, 0, clickCount, 0);
-    }
-  };
-  click(1);
-  content.setTimeout(() => { click(2); sendAsyncMessage('test:double-clicked'); }, 150);
+  const at = middleOf(nodes.find(n => n.querySelector('.label').textContent === label));
+  click(at, 1);
+  content.setTimeout(() => { click(at, 2); sendAsyncMessage('test:double-clicked'); }, 150);
 });
 // The height the popup takes before it knows what is in the menu.
 addMessageListener('test:first-height', () => {
@@ -302,7 +311,8 @@ async function popupKeys(...keys) {
   while (state && state.released < released + all.length);
 }
 
-// A click in the popup, which may close it before it can answer.
+// A click in the popup, which may close it before it can answer. With times set
+// to 0, the mouse only points there.
 async function popupClick(selector, index = 0, times = 1) {
   const found = await popupRequest('test:click', 'test:clicked', { selector, index, times }, 500);
   if (found === false) throw new Error('nothing matches ' + selector + ' #' + index);

@@ -1002,6 +1002,16 @@ def typing_goes_to_the_input_when_nothing_has_the_focus(s):
 
 
 @test
+def typing_goes_to_the_input_from_a_list_that_scrolls(s):
+    # Tab gives the focus to such a list.
+    s.setup('A* ' + ' '.join(f'G{n}{{T{n}}}' for n in range(18)) + ' Last{Z}')
+    state = s.js("command('go-to-group'); await waitForPopup(); await popupKeys('Tab');"
+                 "const state = await popupState(); await popupKeys('last', 'Enter');"
+                 "await until(() => tab('Z').selected, 'go to the last one'); return state;")
+    assert state['active'] == 'list', state
+
+
+@test
 def popup_opens_quickly(s):
     s.setup('A* G{B} H{C}')
     times = s.js("const out = [];"
@@ -1135,6 +1145,17 @@ def new_group_asks_for_a_name(s):
 
 
 @test
+def typing_after_choosing_a_color(s):
+    for name, choose in (('Mouse', "await popupClick('.swatch.color-red');"),
+                         ('Keyboard', "await popupKeys('Tab', 'ArrowLeft');")):
+        s.setup('A*')
+        s.js(f"command('new-group'); await waitForPopup(); {choose}"
+             "await until(() => gBrowser.tabGroups[0].color === 'red', 'the color');"
+             f"await popupKeys('{name}', 'Enter'); await waitForPopupClosed();")
+        s.expect(f'{name}{{A*}}')
+
+
+@test
 def new_group_color_from_the_keyboard(s):
     s.setup('A*')
     color = s.js("command('new-group'); await waitForPopup();"
@@ -1158,6 +1179,16 @@ def rename_the_current_group(s):
                  "await popupKeys('Work', 'Enter'); await waitForPopupClosed(); return st;")
     assert state['title'] == 'Rename the group' and state['input'] == 'G', state
     s.expect('A Work{B* C}', 'the old name is selected, so typing replaces it')
+
+
+@test
+def rename_after_choosing_a_color(s):
+    # The old name is still selected.
+    for choose in ("await popupClick('.swatch.color-red');", "await popupKeys('Tab', 'ArrowLeft');"):
+        s.setup('A Work{B*}')
+        s.js(f"command('rename-group'); await waitForPopup(s => s.nameForm); {choose}"
+             "await popupKeys('Play', 'Enter'); await waitForPopupClosed();")
+        s.expect('A Play{B*}', choose)
 
 
 @test
