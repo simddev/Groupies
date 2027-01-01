@@ -554,18 +554,31 @@ settleShortcuts().catch(error => console.error('Groupies: could not set the shor
 // ─── Wiring ───────────────────────────────────────────────────────────────────
 
 // Held down, a key repeats, and Firefox runs its command every time. A second
-// run of these would do something else: close the next group as well, or open a
+// run of these does something else: it closes the next group as well, or opens a
 // list once the current group is done.
 const ONCE = ['new-group', 'collapse-group', 'expand-group', 'ungroup', 'close-group'];
+// So does a second run of these: it goes on to the first tab of the group, or
+// undoes the first. But here, two quick presses are meant that way.
+const BY_NUMBER = /^(toggle-)?(group-\d|last-group)$/;
 // A key waits before it repeats, by default for up to 660 ms, and on a busy
 // computer for a while longer.
 const REPEAT_WAIT = 1000;
+// From then on it repeats every 25 to 50 ms, quicker than anybody presses it.
+const REPEAT_GAP = 80;
 // Firefox passes keys on to the page first, and one that is not ready yet, like
 // that of the next tab when a group has closed, can hold the repeats back for
 // even longer. Then they arrive together, and a new press arrives alone.
 const ALONE_WAIT = 150;
 let last = {};       // { command, time }
 let waiting = null;  // a second press that may be a repeat: { run, timer }
+
+// The same command came again after this many ms. Returns how long it has to stay
+// alone to count as a press, or null when it is a repeat for sure.
+function waitFor(command, gap) {
+    if (ONCE.includes(command)) return gap < REPEAT_WAIT ? null : ALONE_WAIT;
+    if (!BY_NUMBER.test(command) || gap >= REPEAT_WAIT) return 0;
+    return gap < REPEAT_GAP ? null : REPEAT_GAP;
+}
 
 function settle(isPress) {
     if (!waiting) return;
@@ -576,13 +589,10 @@ function settle(isPress) {
 }
 
 browser.commands.onCommand.addListener((command, tab) => {
-    const isSame = command === last.command;
-    const isRepeat = isSame && Date.now() - last.time < REPEAT_WAIT;
+    const wait = command === last.command ? waitFor(command, Date.now() - last.time) : 0;
     last = { command, time: Date.now() };
-    settle(!isSame);
-    if (verified(command, tab) || !tab) return;
-    const once = ONCE.includes(command);
-    if (isRepeat && once) return;
+    settle(wait !== null);
+    if (verified(command, tab) || !tab || wait === null) return;
 
     const step = plan(command, tab);
     if (!step) return;
@@ -596,7 +606,7 @@ browser.commands.onCommand.addListener((command, tab) => {
         const done = runAction(step);
         done.catch(error => console.error(`Groupies: ${command} failed.`, error)).then(() => {
             // Closing a big group can take longer than the wait.
-            if (last.command === command) last.time = Date.now();
+            if (last.command === command && ONCE.includes(command)) last.time = Date.now();
         });
 
         if (step.action === 'create' && settings.askName) {
@@ -606,8 +616,8 @@ browser.commands.onCommand.addListener((command, tab) => {
         }
     };
     // Creating a group can open the popup, which Firefox allows only right away.
-    if (isSame && once && step.action !== 'create') {
-        waiting = { run, timer: setTimeout(settle, ALONE_WAIT, true) };
+    if (wait && step.action !== 'create') {
+        waiting = { run, timer: setTimeout(settle, wait, true) };
     } else {
         run();
     }

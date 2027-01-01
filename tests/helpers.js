@@ -552,7 +552,7 @@ function undo() {
 }
 
 // A shortcut or key held down: after a moment it repeats, 25 times a second.
-async function hold(s) {
+async function hold(s, every = 40) {
   const [key, mods] = keysOf(s);
   if (!tip.beginInputTransactionForTests(win)) throw new Error('input transaction busy');
   const ev = (k, repeat = false) => new win.KeyboardEvent('', { ...keyInit(k), repeat });
@@ -561,7 +561,7 @@ async function hold(s) {
   await sleep(600);
   for (let i = 0; i < 5; i++) {
     tip.keydown(ev(key, true));
-    await sleep(40);
+    await sleep(every);
   }
   tip.keyup(ev(key));
   for (const m of mods.reverse()) tip.keyup(ev(m));

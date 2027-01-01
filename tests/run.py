@@ -1219,7 +1219,7 @@ def go_to_group_returns_to_the_tab_used_last(s):
     s.js("gBrowser.selectedTab = tab('C'); await sleep(50); gBrowser.selectedTab = tab('D'); await sleep(50);"
          "command('group-1'); await until(() => tab('C').selected, 'the tab used last');")
     s.expect('A G{B C*} H{D}')
-    s.js("command('group-1'); await until(() => tab('B').selected, 'the first tab');")
+    s.js("await sleep(200); command('group-1'); await until(() => tab('B').selected, 'the first tab');")
     s.expect('A G{B* C} H{D}', 'pressed again inside the group: its first tab')
 
 
@@ -1269,8 +1269,20 @@ def go_to_group_counts_from_the_left(s):
 def go_to_group_twice_quickly_counts_twice(s):
     s.setup('A G{B C} H{D*}')
     s.js("gBrowser.selectedTab = tab('C'); await sleep(50); gBrowser.selectedTab = tab('D'); await sleep(50);"
-         "command('group-1'); command('group-1'); await sleep(500);")
+         "command('group-1'); await sleep(200); command('group-1'); await sleep(500);")
     s.expect('A G{B* C} H{D}', 'first the tab used last, then the first tab')
+
+
+@test
+def go_to_group_held_down_stays_on_the_tab_used_last(s):
+    # The repeats are quicker than from a keyboard, as a slow computer adds to that.
+    for keys in ('Ctrl+Shift+2', 'Alt+Shift+End'):
+        s.setup('A F{E} G{B C D}')
+        s.js("for (const n of ['C', 'A']) { gBrowser.selectedTab = tab(n); await sleep(50); }"
+             "await focusPage(); await hold(args[0], 10); await sleep(300);", keys)
+        s.expect('A F{E} G{B C* D}', keys)
+        # Pressed again later, it goes on to the first tab.
+        s.js("await sleep(1000); await focusPage(); shortcut(args[0]); await until(() => tab('B').selected, 'the first tab');", keys)
 
 
 @test
@@ -1369,7 +1381,7 @@ def toggle_group_by_number_from_another_tab(s):
 @test
 def toggle_the_group_of_the_current_tab(s):
     s.setup('A G{B* C}')
-    s.js("command('toggle-group-1'); await until(() => gBrowser.tabGroups[0].collapsed, 'collapse');")
+    s.js("command('toggle-group-1'); await until(() => gBrowser.tabGroups[0].collapsed, 'collapse'); await sleep(200);")
     s.expect('A G~{B* C}', 'the current tab stays current')
     s.js("command('toggle-group-1'); await until(() => !gBrowser.tabGroups[0].collapsed, 'expand');")
     s.expect('A G{B* C}')
@@ -1382,6 +1394,18 @@ def toggle_twice_quickly_ends_where_it_began(s):
          "for (let i = 0; i < 2; i++) { shortcut('Alt+Shift+1'); shortcut('Alt+Shift+2'); }"
          "await sleep(600);")
     s.expect('A* G~{B} H{C}')
+    s.js("for (let i = 0; i < 3; i++) { shortcut('Alt+Shift+1'); await sleep(200); } await sleep(300);")
+    s.expect('A* G{B} H{C}', 'three times the same')
+
+
+@test
+def toggle_held_down_counts_once(s):
+    s.setup('A* G{B} H{C}')
+    flips = s.js("let flips = 0; const o = new win.MutationObserver(l => { flips += l.length; });"
+                 "o.observe(gBrowser.tabGroups[0], { attributes: true, attributeFilter: ['collapsed'] });"
+                 "await focusPage(); await hold('Alt+Shift+1', 10); await sleep(300); o.disconnect(); return flips;")
+    s.expect('A* G~{B} H{C}')
+    assert flips == 1, flips
 
 
 @test
