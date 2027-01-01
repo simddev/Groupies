@@ -2240,6 +2240,16 @@ def options_shows_the_version_and_where_to_get_help(s):
 
 
 @test
+def options_links_lead_to_sections_of_the_guide(s):
+    page, guide = (open(os.path.join(os.path.dirname(HERE), *path), encoding='utf-8').read()
+                   for path in (('extension', 'options.html'), ('docs', 'guide.md')))
+    # The way GitHub makes a link from a heading.
+    sections = [re.sub(r'[^\w -]', '', h.lower()).replace(' ', '-') for h in re.findall(r'^#+ (.+)$', guide, re.M)]
+    links = re.findall(r'guide\.md#([^"]+)"', page) + re.findall(r'\]\(#([^)]+)\)', guide)
+    assert 'when-a-shortcut-does-nothing' in links and set(links) <= set(sections), (links, sections)
+
+
+@test
 def options_opens_the_list_of_all_add_ons(s):
     s.js("await openOptions(); await optClick('#firefox-editor', 0);"
          "await until(() => gBrowser.selectedBrowser.currentURI.spec === 'about:addons', 'the list of Firefox');")

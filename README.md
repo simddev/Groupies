@@ -19,8 +19,9 @@ Install Groupies from
 **Alt+Shift+G**, or **⌃⌘G** on macOS, for a menu with everything it can do.
 
 It needs Firefox 142 or newer, or LibreWolf, on a computer: Firefox for Android
-has no tab groups. If the tab context menu has no Add Tab to New Group, tab groups
-are turned off: set `browser.tabs.groups.enabled` to `true` in `about:config`.
+does not let add-ons use its tab groups. If the tab context menu has no Add Tab to
+New Group, tab groups are turned off: set `browser.tabs.groups.enabled` to `true`
+in `about:config`.
 
 ## Shortcuts
 

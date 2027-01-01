@@ -111,9 +111,9 @@ tab you are on.
 **Alt+Shift+Up** and **Alt+Shift+Down** collapse and expand the current group.
 
 To have only one expanded group at a time, turn on **Collapse the other groups
-when going to a group** in the settings. Whenever Groupies takes you to a group,
-that group then expands and all others collapse. This includes next and
-previous. Collapsing or expanding a group yourself leaves the others alone.
+when Groupies takes you to a group** in the settings. That group then expands and
+all others collapse. This includes next and previous. Going to a group without
+Groupies, or collapsing and expanding one yourself, leaves the others alone.
 
 ## Tabs and groups
 
@@ -198,8 +198,11 @@ tabs all close together, just as when you select them and close them yourself:
 **Ctrl+Shift+T** brings it back with all its tabs, and it is listed under Recent
 tab groups in the tab list at the end of the tab strip until you reopen it or
 delete it there. If the group holds every tab of the window, Groupies leaves a
-new tab behind so the window stays open, like Firefox's own Delete Group. If a
+new tab behind so the window stays open, like Firefox's own Delete group. If a
 page asks whether to leave it and you choose to stay, the whole group stays.
+
+Pressing one of them again within a second does nothing, so that holding it down too
+long does not close the next group as well.
 
 ## Changing the shortcuts
 
@@ -236,8 +239,11 @@ Or when it does something else. In each case, another key in the settings helps.
 - **The website uses them.** A page can give its links and buttons access keys,
   which work with **Alt+Shift** on Windows and Linux and come before the
   shortcuts of add-ons. On Wikipedia, for example, **Alt+Shift+X** opens a random
-  article. To turn access keys off on all websites, set `ui.key.contentAccess`
-  to `0` in `about:config`.
+  article. Firefox's own settings pages use some letters as well. To turn access
+  keys off everywhere, set `ui.key.contentAccess` to `0` in `about:config`.
+
+- **A web app has the same shortcut.** Its own comes first as well, and that setting
+  does not change it. In Google Sheets, for example, **Alt+Shift+1** adds a border.
 
 - **The desktop keeps them for itself.** Xfce, for example, raises and lowers
   windows with **Alt+Shift+PageUp** and **PageDown**.
