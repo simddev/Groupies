@@ -358,7 +358,7 @@ async function chooseCommand(command) {
 // The groups of the window with their numbers, and the shortcuts for those.
 function showGroups() {
     const { groups } = ctx;
-    const title = el('h2');
+    const title = el('h2', 'heading');
     title.append(el('span', '', groups.length ? 'Groups in this window' : 'There are no groups in this window yet.'));
     title.firstChild.id = 'groups-title';
 
@@ -735,7 +735,8 @@ function buildSection({ title, items: entries }) {
     const section = el('div', 'card');
     section.setAttribute('role', 'group');
     if (title) {
-        const heading = el('h2');
+        // Not an <h2>: a list has only groups and entries in it.
+        const heading = el('div', 'heading');
         heading.id = `section-${items.length}`;
         heading.append(...title);
         section.append(heading);

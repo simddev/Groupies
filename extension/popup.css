@@ -110,7 +110,7 @@ h1 > .chip { margin: -3px 0 0 6px; }
   border-radius: 14px;
 }
 
-h2 {
+.heading {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -146,9 +146,9 @@ h2 {
 }
 button.chip { cursor: pointer; outline: none; }
 button.chip:hover { filter: brightness(1.12); }
-h2 > .chip { height: 20px; padding: 0 9px; font-size: 12px; }
+.heading > .chip { height: 20px; padding: 0 9px; font-size: 12px; }
 
-#groups h2 { gap: 16px; padding: 0 2px; }
+#groups .heading { gap: 16px; padding: 0 2px; }
 #groups-title { flex: 1; }
 #chips {
   display: flex;
