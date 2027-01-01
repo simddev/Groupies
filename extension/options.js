@@ -17,7 +17,7 @@ const TEST_PRESS_WAIT = 10000;
 
 // The box each row goes in.
 function boxFor(name) {
-    if (/^toggle-/.test(name)) return 'toggle-shortcuts';
+    if (/^toggle-(group-\d|last-group)$/.test(name)) return 'toggle-shortcuts';
     if (/^(go-to-group|(next|previous|last)-(group|tab)|group-[1-8])$/.test(name)) return 'group-shortcuts';
     return 'shortcuts';
 }

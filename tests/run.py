@@ -920,7 +920,7 @@ def collapse_and_expand_all_groups(s):
                  "await popupKeys('ArrowUp', 'Enter');"
                  "await until(() => gBrowser.tabGroups.every(g => g.collapsed), 'collapse all');"
                  "await waitForPopupClosed(); return st;")
-    assert state['list'][-1] == 'All groups, 2 groups', state
+    assert state['list'][-1] == 'All groups, 2 groups, Alt+Shift+Home', state
     s.expect('A* G~{B} H~{C} I~{D}')
     s.js("command('expand-group'); await waitForPopup(); await popupKeys('all', 'Enter');"
          "await until(() => !gBrowser.tabGroups.some(g => g.collapsed), 'expand all');")
@@ -1618,6 +1618,31 @@ def toggle_a_group_that_is_not_there_does_nothing(s):
 
 
 @test
+def toggle_all_groups(s):
+    s.setup('A* G{B} H~{C} I{D}')
+    for strip in 'A* G~{B} H~{C} I~{D}', 'A* G{B} H{C} I{D}', 'A* G~{B} H~{C} I~{D}':
+        s.js("command('toggle-all-groups'); command('-');")
+        s.expect(strip)
+    s.setup('G{A* B} H~{C}')
+    s.js("command('toggle-all-groups');")
+    s.expect('G~{A* B} H~{C}', 'the current tab stays current')
+    s.setup('A* B')
+    s.js("command('toggle-all-groups'); await sleep(300);")
+    s.expect('A* B', 'nothing to do without groups')
+
+
+@test
+def toggle_all_groups_held_down_counts_once(s):
+    s.setup('A* G{B} H{C}')
+    count = s.js("await focusPage(); return countFlips(() => hold('Alt+Shift+Home', 10));")
+    s.expect('A* G~{B} H~{C}')
+    assert count['flips'] == {'G': 1, 'H': 1}, count
+    # Two quick presses are two.
+    s.js("command('-'); for (let i = 0; i < 2; i++) { shortcut('Alt+Shift+Home'); await sleep(200); } await sleep(300);")
+    s.expect('A* G~{B} H~{C}')
+
+
+@test
 def expand_picker_shows_the_toggle_shortcuts(s):
     # H is second in the window, though first in the list.
     s.setup('A* G{B} H~{C}')
@@ -1655,6 +1680,7 @@ DEFAULT_KEYS = [
     ('Alt+Shift+R', 'G{A* B}', '!tab("A").group', 'A* G{B}'),
     ('Alt+Shift+Up', 'G{A* B}', 'gBrowser.tabGroups[0].collapsed', 'G~{A* B}'),
     ('Alt+Shift+Down', 'G~{A* B}', '!gBrowser.tabGroups[0].collapsed', 'G{A* B}'),
+    ('Alt+Shift+Home', 'A* G{B} H{C}', 'gBrowser.tabGroups.every(g => g.collapsed)', 'A* G~{B} H~{C}'),
     ('Alt+Shift+K', 'G{A* B} C', '!gBrowser.tabGroups.length', 'A* B C'),
     ('Alt+Shift+W', 'G{A* B} C', '!gBrowser.tabGroups.length', 'C*'),
     ('Alt+Shift+Insert', 'G{A* B}', 'popupOpen()', 'G{A* B}'),
@@ -1845,8 +1871,9 @@ def menu_collapses_and_expands_all_groups(s):
         }
         return lists;
     ''')
-    # Once all are collapsed, only expanding is left to do.
-    assert lists == [['>Collapse all groups', 'Expand all groups'], ['xCollapse all groups', '>Expand all groups']], lists
+    # Once all are collapsed, only expanding is left to do. The shortcut does what is next.
+    assert lists == [['>Collapse all groups, Alt+Shift+Home', 'Expand all groups'],
+                     ['xCollapse all groups', '>Expand all groups, Alt+Shift+Home']], lists
 
 
 @test
@@ -2235,7 +2262,7 @@ def options_lists_the_group_shortcuts_in_their_own_box(s):
         ('Collapse or expand the last group', 'Alt+Shift+9')], toggles
     assert not any(r['reset'] for r in rows), 'Reset offered for a default'
     others = [r['label'] for r in rows if r['box'] == 'shortcuts']
-    assert len(others) == 14 and others[-1] == 'Open the Groupies menu', others
+    assert len(others) == 15 and others[-1] == 'Open the Groupies menu', others
 
 
 @test
@@ -2406,7 +2433,7 @@ def defaults_work_out_in_every_language(s):
                 const keys = [...Object.values(defaults), ...settled.map(c => c.shortcut)];
                 if (new Set(keys).size !== keys.length) problems.push(language + ' has a key twice');
                 for (const key of Object.values(defaults)) {
-                  if (!/^(Alt|Ctrl)[+]Shift[+]([A-Z0-9]|Up|Down|Left|Right|PageUp|PageDown|End|Insert|Delete)$/.test(key)
+                  if (!/^(Alt|Ctrl)[+]Shift[+]([A-Z0-9]|Up|Down|Left|Right|PageUp|PageDown|Home|End|Insert|Delete)$/.test(key)
                       || (/^Alt[+]Shift[+][A-Z]$/.test(key) && letters.includes(key.at(-1)))) {
                     problems.push(language + ' ' + key);
                   }
@@ -2455,6 +2482,7 @@ def an_update_does_not_take_a_key_from_the_user(s):
         try {
           await setShortcut('collapse-group', 'Alt+Shift+C');
           await setShortcut('expand-group', 'Alt+Shift+1');
+          await setShortcut('close-group', 'Alt+Shift+Home');
           const known = names.filter(n => !/^(new-tab|toggle-.*)$/.test(n));
           await settledBefore('en-US', Object.fromEntries(known.map(n => [n, manifestKey(n)])));
           const after = await restart();
@@ -2463,7 +2491,8 @@ def an_update_does_not_take_a_key_from_the_user(s):
           return [after, await restart()];
         } finally { await resetShortcuts(); }
     """)
-    user = {'collapse-group': 'Alt+Shift+C', 'expand-group': 'Alt+Shift+1', 'toggle-group-1': ''}
+    user = {'collapse-group': 'Alt+Shift+C', 'expand-group': 'Alt+Shift+1', 'toggle-group-1': '',
+            'close-group': 'Alt+Shift+Home', 'toggle-all-groups': ''}
     # There are spare letters only for Windows and Linux.
     assert after == {**user, 'new-tab': '' if MAC else 'Alt+Shift+Q'}, after
     assert again == {**user, 'new-tab': ''}, again

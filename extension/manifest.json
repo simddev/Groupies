@@ -71,6 +71,10 @@
       "suggested_key": { "default": "Alt+Shift+Down", "mac": "MacCtrl+Command+Down" },
       "description": "Expand a group"
     },
+    "toggle-all-groups": {
+      "suggested_key": { "default": "Alt+Shift+Home", "mac": "MacCtrl+Command+A" },
+      "description": "Collapse or expand all groups"
+    },
     "ungroup": {
       "suggested_key": { "default": "Alt+Shift+K", "mac": "MacCtrl+Command+K" },
       "description": "Close a group but keep its tabs"

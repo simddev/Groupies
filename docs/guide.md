@@ -19,11 +19,12 @@ These are the shortcuts Groupies starts with on Windows and Linux. The menu and
 the settings always show the ones you have.
 
 **On macOS**, press **⌃⌘** (Control and Command) in place of **Alt+Shift**, and
-**⌃⇧** (Control and Shift) in place of **Ctrl+Shift**. Three keys are different
-as well:
+**⌃⇧** (Control and Shift) in place of **Ctrl+Shift**. Four keys are different as
+well:
 
 | Windows, Linux | macOS | Action |
 |---|---|---|
+| **Alt+Shift+Home** | **⌃⌘A** | Collapse or expand all groups |
 | **Alt+Shift+Insert** | **⌃⌘O** | Move a group, chosen from a list |
 | **Alt+Shift+Delete** | **⌃⌘U** | Unload a group to free memory |
 | **Alt+Shift+End** | **⌃⇧9** | Go to the last group |
@@ -109,6 +110,9 @@ if it is collapsed, and **9** does the same for the last group. You stay on the
 tab you are on.
 
 **Alt+Shift+Up** and **Alt+Shift+Down** collapse and expand the current group.
+
+**Alt+Shift+Home** collapses all groups of the window. When all of them are
+collapsed, it expands them all.
 
 To have only one expanded group at a time, turn on **Collapse the other groups
 when Groupies takes you to a group** in the settings. That group then expands and
@@ -233,8 +237,9 @@ Or when it does something else. In each case, another key in the settings helps.
 - **Another add-on uses the same keys.** Then the add-on that Firefox loaded
   first gets them. On Windows and Linux, NoScript uses **Alt+Shift+N**, for
   example, MetaMask **Alt+Shift+M**, KeePassXC-Browser **Alt+Shift+G**, Tree
-  Style Tab **Alt+Shift** with an arrow key, Translate Web Pages **Alt+Shift+0**
-  to **3**, and Multi-Account Containers **Ctrl+Shift** with a number.
+  Style Tab **Alt+Shift** with an arrow key or **Home**, Translate Web Pages
+  **Alt+Shift+0** to **3**, and Multi-Account Containers **Ctrl+Shift** with a
+  number.
 
 - **The website uses them.** A page can give its links and buttons access keys,
   which work with **Alt+Shift** on Windows and Linux and come before the

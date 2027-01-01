@@ -9,12 +9,13 @@ const sleep = ms => new Promise(r => win.setTimeout(r, ms));
 
 // The tests are written with the keys of Windows and Linux. On macOS, Groupies
 // has Control+Command in place of Alt+Shift and Control in place of Ctrl, with
-// three exceptions. The helpers press those and read them back as the others.
+// four exceptions. The helpers press those and read them back as the others.
 const ON_MAC = Services.appinfo.OS === 'Darwin';
 const MAC_EXCEPTIONS = [
   ['Alt+Shift+Insert', 'MacCtrl+Command+O'],
   ['Alt+Shift+Delete', 'MacCtrl+Command+U'],
   ['Alt+Shift+End', 'MacCtrl+Shift+9'],
+  ['Alt+Shift+Home', 'MacCtrl+Command+A'],
 ];
 
 function toMac(keys) {
@@ -400,6 +401,25 @@ function tab(name) {
 
 function command(name) {
   ext.shortcuts.onCommand(name);
+}
+
+// Counts how often each group collapses or expands while fn runs, and how long
+// it takes until the first one does.
+async function countFlips(fn) {
+  const start = Date.now();
+  const flips = Object.fromEntries(gBrowser.tabGroups.map(g => [g.label, 0]));
+  let first = null;
+  const observer = new win.MutationObserver(list => {
+    first ??= Date.now() - start;
+    for (const { target } of list) flips[target.label]++;
+  });
+  for (const g of gBrowser.tabGroups) observer.observe(g, { attributes: true, attributeFilter: ['collapsed'] });
+  try {
+    await fn();
+  } finally {
+    observer.disconnect();
+  }
+  return { flips, first };
 }
 
 // Firefox View, a hidden tab that can be the current one.

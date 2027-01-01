@@ -314,6 +314,12 @@ const actions = {
         if (group) await browser.tabGroups.update(group.id, { collapsed: !group.collapsed });
     }),
 
+    // Collapses all groups, or expands them when none is left to collapse.
+    toggleAll: inTurn(async ({ windowId }) => {
+        const groups = await groupsOf(windowId);
+        await actions.all({ windowId, collapsed: groups.some(g => !g.collapsed) });
+    }),
+
     // A collapsed group expands.
     go: inTurn(async ({ windowId, position, groupId }) => {
         groupId ??= (await groupAt(windowId, position))?.id;
@@ -382,6 +388,8 @@ function plan(command, tab) {
             return inGroup && collapsed === false ? { action: 'collapse', groupId } : list('collapse');
         case 'expand-group':
             return inGroup && collapsed === true ? { action: 'expand', groupId } : list('expand');
+        case 'toggle-all-groups':
+            return { action: 'toggleAll', windowId };
         case 'ungroup':
             return inGroup ? { action: 'ungroup', groupId } : list('ungroup');
         case 'close-group':
@@ -571,7 +579,7 @@ settleShortcuts().catch(error => console.error('Groupies: could not set the shor
 const ONCE = ['new-group', 'collapse-group', 'expand-group', 'ungroup', 'close-group'];
 // So does a second run of these: it goes on to the first tab of the group, or
 // undoes the first. But here, two quick presses are meant that way.
-const BY_NUMBER = /^(toggle-)?(group-\d|last-group)$/;
+const TWICE = /^((toggle-)?(group-\d|last-group)|toggle-all-groups)$/;
 // A key waits before it repeats, by default for up to 660 ms, and on a busy
 // computer for a while longer.
 const REPEAT_WAIT = 1000;
@@ -588,7 +596,7 @@ let waiting = null;  // a second press that may be a repeat: { run, timer }
 // alone to count as a press, or null when it is a repeat for sure.
 function waitFor(command, gap) {
     if (ONCE.includes(command)) return gap < REPEAT_WAIT ? null : ALONE_WAIT;
-    if (!BY_NUMBER.test(command) || gap >= REPEAT_WAIT) return 0;
+    if (!TWICE.test(command) || gap >= REPEAT_WAIT) return 0;
     return gap < REPEAT_GAP ? null : REPEAT_GAP;
 }
 

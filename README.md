@@ -37,6 +37,7 @@ in `about:config`.
 | **Alt+Shift+Down** | **⌃⌘↓** | Expand a group |
 | **Alt+Shift+1** to **8** | **⌃⌘1** to **8** | Collapse or expand group 1 to 8 |
 | **Alt+Shift+9** | **⌃⌘9** | Collapse or expand the last group |
+| **Alt+Shift+Home** | **⌃⌘A** | Collapse or expand all groups |
 | **Ctrl+Shift+1** to **8** | **⌃⇧1** to **8** | Go to group 1 to 8 |
 | **Alt+Shift+End** | **⌃⇧9** | Go to the last group |
 | **Alt+Shift+0** | **⌃⌘0** | Go to a group, chosen from a list |

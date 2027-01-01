@@ -337,13 +337,15 @@ function menuItems(actions, tone) {
 
 // Collapses or expands all groups of the window.
 function allGroupsItem(label, collapsed) {
+    const { groups, windowId } = ctx;
+    // The shortcut expands them only when none is left to collapse.
+    const isNext = collapsed === groups.some(g => !g.collapsed);
     return {
         icon: 'all',
         tone: 'violet',
         label,
-        choose: ctx.groups.some(g => g.collapsed !== collapsed)
-            ? () => act({ action: 'all', windowId: ctx.windowId, collapsed })
-            : null,
+        shortcut: isNext ? commands.get('toggle-all-groups').shortcut : '',
+        choose: groups.some(g => g.collapsed !== collapsed) ? () => act({ action: 'all', windowId, collapsed }) : null,
     };
 }
 
@@ -507,11 +509,8 @@ function fillPicker(mode, groups, text) {
         }
     } else if ((mode === 'collapse' || mode === 'expand') && groups.length > 1) {
         more.push(...matching([{
-            icon: 'all',
-            tone: 'violet',
-            label: 'All groups',
+            ...allGroupsItem('All groups', mode === 'collapse'),
             meta: `${groups.length} groups`,
-            choose: () => act({ action: 'all', windowId: ctx.windowId, collapsed: mode === 'collapse' }),
         }], text));
     } else if (mode === 'ungroup' && ctx.ungrouped) {
         more.push(...matching([bringBackItem()], text));
