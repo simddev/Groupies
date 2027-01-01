@@ -85,9 +85,9 @@ let busy = false;
 let loading = true;
 let enterWhileLoading = false;
 
-// What only the background knows: the view that a shortcut asked for, and when
-// tabs were last used. In a private window, and while Groupies is starting, a
-// message has to do.
+// What only the background knows: the view that a shortcut asked for, when tabs
+// were last used, and which group was ungrouped last. In a private window, and
+// while Groupies is starting, a message has to do.
 const background = browser.extension.getBackgroundPage();
 let told = background?.popupOpened?.(window);
 
@@ -201,6 +201,8 @@ function describe({ windowId, tabs, groups }) {
     const shown = tabs.filter(t => !t.hidden);
     const chosen = shown.filter(t => t.highlighted);
     const groupId = chosen.find(t => t.active)?.groupId ?? NO_GROUP;
+    const ungroupedIds = new Set(told.ungrouped?.tabIds);
+    const freed = shown.filter(t => ungroupedIds.has(t.id) && !t.pinned);  // Firefox would unpin it
     return {
         windowId,
         groups: [...byId.values()].sort((a, b) => a.index - b.index),
@@ -211,6 +213,11 @@ function describe({ windowId, tabs, groups }) {
         selectedCount: chosen.length,
         selectedInGroup: chosen.every(t => t.groupId === groupId),
         groupedCount: chosen.filter(t => t.groupId !== NO_GROUP).length,
+        // The last group that was ungrouped, until one of its tabs is in another.
+        // The tabs may have gone to this window since.
+        ungrouped: freed.length && freed.every(t => t.groupId === NO_GROUP)
+            ? { ...told.ungrouped, windowId, tabIds: freed.map(t => t.id), isHere: freed.some(t => t.active) }
+            : null,
     };
 }
 
@@ -279,6 +286,7 @@ function fillMenu() {
         ...menuItems(HIDDEN_ACTIONS, 'violet'),
         allGroupsItem('Collapse all groups', true),
         allGroupsItem('Expand all groups', false),
+        ...(ctx.ungrouped ? [bringBackItem()] : []),
         ...menuItems(GO_ACTIONS, 'cyan'),
         ...menuItems(WINDOW_ACTIONS, 'violet'),
     ];
@@ -288,18 +296,26 @@ function fillMenu() {
     });
     // Without the title of a section, a short label can be ambiguous.
     const entries = [...actions, ...groups, settingsItem()]
-        .map(item => ({ ...item, label: item.description ?? item.label, short: item.label }));
+        .map(item => ({ ...item, label: item.description ?? item.label, short: item.short ?? item.label }));
     renderList([[{ items: matching(entries, input.value) }]], 'No action or group matches.');
 }
 
 function menuColumns() {
-    const { groups, groupId, selectedCount } = ctx;
+    const { groups, groupId, selectedCount, ungrouped } = ctx;
     const current = groups.find(g => g.id === groupId);
+    const groupItems = menuItems(GROUP_ACTIONS, 'violet');
+    if (ungrouped?.isHere) {
+        // In a tab it has just ungrouped, the way back is more useful.
+        const index = Object.keys(GROUP_ACTIONS).indexOf('ungroup');
+        const { shortcut } = groupItems[index];
+        const item = bringBackItem();
+        groupItems[index] = { ...item, label: item.short, content: null, meta: '', shortcut };
+    }
     return [[
         { title: [selectedCount > 1 ? `${selectedCount} selected tabs` : 'This tab'], items: menuItems(TAB_ACTIONS, 'orange') },
         { title: ['Go to'], items: menuItems(GO_ACTIONS, 'cyan') },
     ], [
-        { title: current ? ['This group', groupChip(current)] : ['Group'], items: menuItems(GROUP_ACTIONS, 'violet') },
+        { title: current ? ['This group', groupChip(current)] : ['Group'], items: groupItems },
         { items: [...menuItems(WINDOW_ACTIONS, 'violet'), settingsItem()] },
     ]];
 }
@@ -331,6 +347,20 @@ function allGroupsItem(label, collapsed) {
     };
 }
 
+// Undoes the last ungroup.
+function bringBackItem() {
+    const { ungrouped } = ctx;
+    return {
+        icon: 'undo',
+        tone: 'violet',
+        label: `Bring back ${ungrouped.title || 'the unnamed group'}`,
+        content: ungrouped.title ? ['Bring back ', groupChip(ungrouped)] : null,
+        short: 'Undo ungrouping',
+        meta: tabCount({ tabCount: ungrouped.tabIds.length }),
+        choose: () => act({ ...ungrouped, action: 'regroup' }),
+    };
+}
+
 function settingsItem() {
     return {
         icon: 'settings',
@@ -347,6 +377,7 @@ function isPossible(name) {
         case 'new-group':
         case 'move-to-group':     return selectedCount > 0;  // none in Firefox View
         case 'remove-from-group': return groupedCount > 0;
+        case 'ungroup':           return groups.length > 0 || !!ctx.ungrouped;
         case 'collapse-group':    return groups.some(g => !g.collapsed);
         case 'expand-group':      return groups.some(g => g.collapsed);
         case 'next-group':
@@ -425,7 +456,7 @@ function showPicker(mode) {
     reset('picker', mode === 'move' && count > 1 ? `Move ${count} tabs to group` : picker.title);
 
     const groups = candidates(mode);
-    if (!groups.length && mode !== 'move') {
+    if (!groups.length && mode !== 'move' && !(mode === 'ungroup' && ctx.ungrouped)) {
         showNothing(picker.empty);
         return;
     }
@@ -482,6 +513,8 @@ function fillPicker(mode, groups, text) {
             meta: `${groups.length} groups`,
             choose: () => act({ action: 'all', windowId: ctx.windowId, collapsed: mode === 'collapse' }),
         }], text));
+    } else if (mode === 'ungroup' && ctx.ungrouped) {
+        more.push(...matching([bringBackItem()], text));
     } else if (mode === 'unload') {
         const others = groups.filter(g => g.id !== ctx.groupId);
         if (others.length > 1) {
@@ -499,6 +532,8 @@ function fillPicker(mode, groups, text) {
     // unloads the one not used for the longest time.
     if (mode === 'go' && !name) selectGroup(list, (a, b) => a > b);
     if (mode === 'unload' && !name) selectGroup(list, (a, b) => a < b);
+    // From a tab it has just ungrouped, the shortcut is most likely there to undo that.
+    if (mode === 'ungroup' && !name && ctx.ungrouped?.isHere) select(items.length - 1);
 }
 
 // Of the groups other than the current tab's, the first with the best time of

@@ -952,6 +952,77 @@ def ungroup_picker_when_not_in_a_group(s):
 
 
 @test
+def ungroup_again_offers_to_bring_the_group_back(s):
+    for spec, entries in (('A Work{B C* D} E', ['>Bring back Work, 3 tabs']),
+                          ('A G{B} Work~{C* D} H{E}', ['G, 1 tab', 'H, 1 tab', '>Bring back Work, 2 tabs'])):
+        s.setup(spec)
+        found, color = s.js('''
+            const work = () => gBrowser.tabGroups.find(g => g.label === 'Work');
+            work().color = 'green'; await sleep(100);
+            await focusPage(); shortcut('Alt+Shift+K'); await until(() => !work(), 'ungroup');
+            await sleep(1200);  // any sooner, and the key counts as held down
+            shortcut('Alt+Shift+K');
+            const { list } = await waitForPopup(); await popupKeys('Enter');
+            await until(work, 'the group to come back'); await waitForPopupClosed();
+            return [list, work().color];
+        ''')
+        assert found == entries and color == 'green', (found, color)
+        s.expect(spec)
+
+
+@test
+def an_ungrouped_group_comes_back_in_the_window_of_its_tabs(s):
+    s.setup('A Work{B C*}')
+    there = s.js('''
+        command('ungroup'); await until(() => !gBrowser.tabGroups.length, 'ungroup');
+        return await inNewWindow({}, async w => {
+          popupWindow = w;
+          for (const name of ['B', 'C']) {
+            const t = w.gBrowser.adoptTab(tab(name), { tabIndex: w.gBrowser.tabs.length, selectTab: true });
+            t.setAttribute('test-name', name);
+          }
+          w.gBrowser.removeTab(w.gBrowser.tabs[0]); await sleep(300);
+          command('-'); command('ungroup'); await waitForPopup(); await popupKeys('Enter');
+          await until(() => gBrowser.tabGroups.length || w.gBrowser.tabGroups.length, 'the group to come back');
+          await waitForPopupClosed();
+          return strip(w);
+        });
+    ''')
+    assert there == 'Work{B C*}', there
+    s.expect('A*')
+
+
+@test
+def ungroup_offers_the_last_group_until_it_changes(s):
+    s.setup('A* Work{B C} G{D}')
+    lists = s.js('''
+        const open = async () => {
+          command('-'); command('ungroup');
+          const { list, message } = await waitForPopup();
+          await popupKeys('Escape'); await waitForPopupClosed();
+          return list ?? message;
+        };
+        const lists = [await open()];
+        command('-'); command('ungroup'); await waitForPopup(); await popupKeys('work', 'Enter');
+        await until(() => gBrowser.tabGroups.length === 1, 'ungroup'); await waitForPopupClosed();
+        lists.push(await open());
+        // With one tab pinned or gone, the others can still go back.
+        gBrowser.pinTab(tab('B')); await sleep(200);
+        lists.push(await open());
+        gBrowser.removeTab(tab('B')); await sleep(200);
+        lists.push(await open());
+        // A tab in another group is there on purpose.
+        gBrowser.tabGroups[0].addTabs([tab('C')]); await sleep(200);
+        lists.push(await open());
+        return lists;
+    ''')
+    # The current tab was never in the group, so the list starts as it always does.
+    assert lists == [['>Work, 2 tabs', 'G, 1 tab'], ['>G, 1 tab', 'Bring back Work, 2 tabs'],
+                     ['>G, 1 tab', 'Bring back Work, 1 tab'], ['>G, 1 tab', 'Bring back Work, 1 tab'],
+                     ['>G, 2 tabs']], lists
+
+
+@test
 def a_number_chooses_its_group_in_a_list(s):
     for number, strip in (('2', 'G{B} H{A* C} I{D}'), ('9', 'G{B} H{C} I{A* D}')):
         s.setup('A* G{B} H{C} I{D}')
@@ -1199,13 +1270,19 @@ def popup_in_a_private_window_follows_the_shortcuts(s):
           const opened = popupOpen(); strips.push(strip(w));
           command('new-group'); await waitForPopup(s => s.nameForm);
           await popupKeys('Three', 'Enter'); await waitForPopupClosed(); await sleep(200); strips.push(strip(w));
+          // Undoing the last ungroup.
+          command('ungroup'); await until(() => g.tabGroups.length === 2, 'ungroup');
+          command('-'); command('ungroup'); lists.push((await waitForPopup()).list); await popupKeys('Enter');
+          await until(() => g.tabGroups.length === 3, 'the group to come back'); await waitForPopupClosed(); await sleep(200);
+          strips.push(strip(w));
           return [lists, opened, strips];
         });
     """)
     # Two is the group used last, so the list starts there.
-    assert lists == [['One, 2 tabs, Ctrl+Shift+1', '>Two, 1 tab, Ctrl+Shift+2']] * 2, lists
+    assert lists == [['One, 2 tabs, Ctrl+Shift+1', '>Two, 1 tab, Ctrl+Shift+2']] * 2 + [
+        ['One, collapsed, 1 tab', 'Two, 1 tab', '>Bring back Three, 1 tab']], lists
     assert not opened, 'the popup stayed open with the groups as they were before'
-    assert strips == ['+ One~{a* b} Two{c}', '+ Three{a*} One~{b} Two{c}'], strips
+    assert strips == ['+ One~{a* b} Two{c}'] + ['+ Three{a*} One~{b} Two{c}'] * 2, strips
 
 
 # ── Naming a new group ──────────────────────────────────────────────────────
@@ -1763,6 +1840,37 @@ def menu_collapses_and_expands_all_groups(s):
     ''')
     # Once all are collapsed, only expanding is left to do.
     assert lists == [['>Collapse all groups', 'Expand all groups'], ['xCollapse all groups', '>Expand all groups']], lists
+
+
+@test
+def menu_offers_to_undo_ungrouping(s):
+    s.setup('A G{B} Work{C* D}')
+    state = s.js('''
+        command('ungroup'); await until(() => gBrowser.tabGroups.length === 1, 'ungroup');
+        const st = await openMenu();
+        await popupClick('.item', st.list.findIndex(e => e.startsWith('Undo')));
+        await until(() => gBrowser.tabGroups.length === 2, 'the group to come back'); await waitForPopupClosed();
+        return st;
+    ''')
+    assert 'Undo ungrouping, Alt+Shift+K' in state['list'] and not state['cutOff'], state
+    assert not any('keep its tabs' in e for e in state['list']) and len(state['list']) == 17, state
+    s.expect('A G{B} Work{C* D}')
+
+
+@test
+def menu_finds_the_way_to_undo_ungrouping(s):
+    s.setup('A Work{B C*} D')
+    entries = s.js('''
+        command('ungroup'); await until(() => !gBrowser.tabGroups.length, 'ungroup');
+        gBrowser.selectedTab = tab('A'); await sleep(100);
+        const { list } = await openMenu(); await popupKeys('undo ungrouping');
+        const found = (await popupState()).list; await popupKeys('Enter');
+        await until(() => gBrowser.tabGroups.length, 'the group to come back'); await waitForPopupClosed();
+        return [list.find(e => e.includes('keep its tabs')), found];
+    ''')
+    # Without any groups, the list is there for this alone.
+    assert entries == ['Close a group but keep its tabs, Alt+Shift+K', ['>Bring back Work, 2 tabs']], entries
+    s.expect('A* Work{B C} D')
 
 
 @test

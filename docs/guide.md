@@ -188,7 +188,10 @@ Firefox's own pages.
 ## Closing groups
 
 **Alt+Shift+K** closes a group but keeps its tabs: they are no longer in a group
-and stay where they are, in the same order.
+and stay where they are, in the same order. To undo that, press **Alt+Shift+K**
+again and **Enter**, or choose **Undo ungrouping** in the menu. That brings back the
+group you ungrouped last, with its name, color and tabs. It works until one of the
+tabs goes into another group or you close the browser.
 
 **Alt+Shift+W** closes a group with every tab in it. Firefox keeps a group whose
 tabs all close together, just as when you select them and close them yourself:

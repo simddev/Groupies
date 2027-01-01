@@ -158,6 +158,10 @@ async function windowsFor(groupId) {
     return windows.sort((a, b) => usedAt(b) - usedAt(a));
 }
 
+// The group that ungroup has closed last. Nothing in Firefox brings one back, so
+// the list of groups to ungroup offers that.
+let ungrouped = null;  // { title, color, collapsed, tabIds }
+
 // For actions that depend on where the last one left off. They run one at a
 // time: two quick presses would otherwise both find the tabs as they were
 // before the first, and count as one. A key held down can repeat faster than
@@ -191,8 +195,16 @@ const actions = {
     },
 
     async ungroup({ groupId }) {
-        const { tabs } = await groupWithTabs(groupId);
-        await browser.tabs.ungroup(tabs.map(t => t.id));
+        const { group, tabs } = await groupWithTabs(groupId);
+        const tabIds = tabs.map(t => t.id);
+        await browser.tabs.ungroup(tabIds);
+        ungrouped = { ...group, tabIds };
+    },
+
+    // Undoes that, with the tabs that are left.
+    async regroup({ windowId, tabIds, title, color, collapsed }) {
+        const groupId = await browser.tabs.group({ tabIds, createProperties: { windowId } });
+        await browser.tabGroups.update(groupId, { title, color, collapsed });
     },
 
     async close({ groupId }) {
@@ -467,7 +479,7 @@ function popupOpened(popup) {
         browser.tabs.query({ active: true, lastFocusedWindow: true })
             .then(([tab]) => verified('_execute_browser_action', tab));
     }
-    return { view, tabUse, askName: settings.askName };
+    return { view, tabUse, ungrouped, askName: settings.askName };
 }
 
 // A command chosen from the popup menu. Same as the shortcut, except that a
