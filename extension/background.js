@@ -145,6 +145,33 @@ async function arrive(windowId, before) {
     await Promise.all(wrong.map(g => browser.tabGroups.update(g.id, { collapsed: !g.collapsed })));
 }
 
+// Opens a new tab that is in no group, whatever Firefox does with new tabs.
+async function newTabOutside(windowId) {
+    const tab = await browser.tabs.create({ windowId });
+    if (tab.groupId !== NO_GROUP) await browser.tabs.ungroup(tab.id);
+    return tab;
+}
+
+// With the option for it, leaves the current tab when its group is about to
+// collapse. Otherwise Firefox keeps that tab in sight next to the name of the
+// group. Goes to the tab used last of those that stay in sight or, like Firefox
+// before 142, to a new one when there are none.
+async function leaveGroup(windowId, collapses) {
+    if (!settings.leaveCollapsed || !collapses((await activeTab(windowId)).groupId)) return;
+    const [tabs, closed] = await Promise.all([
+        browser.tabs.query({ windowId, hidden: false }),
+        browser.tabGroups.query({ windowId, collapsed: true }),
+    ]);
+    const inSight = tabs.filter(t => !collapses(t.groupId) && !closed.some(g => g.id === t.groupId));
+    if (!inSight.length) {
+        await newTabOutside(windowId);
+        return;
+    }
+    const { id, groupId } = usedLast(inSight);
+    await browser.tabs.update(id, { active: true });
+    if (settings.collapseOthers && groupId !== NO_GROUP) await setCollapsed(windowId, true, groupId);
+}
+
 // Where a group can go in its tab strip, as the index its first tab gets. One
 // place is a tab, a split view or a whole group. Hidden tabs do not count: a
 // group that moves past one seems not to move at all.
@@ -208,16 +235,18 @@ function inTurn(action) {
 }
 
 const actions = {
-    collapse({ groupId }) {
-        return browser.tabGroups.update(groupId, { collapsed: true });
+    async collapse({ windowId, groupId }) {
+        await leaveGroup(windowId, id => id === groupId);
+        await browser.tabGroups.update(groupId, { collapsed: true });
     },
 
     expand({ groupId }) {
         return browser.tabGroups.update(groupId, { collapsed: false });
     },
 
-    all({ windowId, collapsed }) {
-        return setCollapsed(windowId, collapsed);
+    async all({ windowId, collapsed }) {
+        if (collapsed) await leaveGroup(windowId, id => id !== NO_GROUP);
+        await setCollapsed(windowId, collapsed);
     },
 
     async ungroup({ groupId }) {
@@ -243,10 +272,7 @@ const actions = {
         // own Delete Group leaves a new tab behind instead, so do the same.
         // Hidden tabs, such as Firefox View, do not keep a window open.
         let spare = null;
-        if (!windowTabs.some(t => t.groupId !== groupId && !t.hidden)) {
-            spare = await browser.tabs.create({ windowId });
-            if (spare.groupId !== NO_GROUP) await browser.tabs.ungroup(spare.id);
-        }
+        if (!windowTabs.some(t => t.groupId !== groupId && !t.hidden)) spare = await newTabOutside(windowId);
 
         if (!tabs[0].incognito) {
             // Closed together, the tabs of a group are saved as a group, and
@@ -334,10 +360,10 @@ const actions = {
         if (current) await browser.windows.update(windowId, { focused: true });
     },
 
-    // Collapses or expands a group without leaving the current tab.
+    // Collapses or expands a group without going to it.
     toggle: inTurn(async ({ windowId, position }) => {
         const group = await groupAt(windowId, position);
-        if (group) await browser.tabGroups.update(group.id, { collapsed: !group.collapsed });
+        if (group) await actions[group.collapsed ? 'expand' : 'collapse']({ windowId, groupId: group.id });
     }),
 
     // Collapses all groups, or expands them when none is left to collapse.
@@ -411,7 +437,7 @@ function plan(command, tab) {
         case 'rename-group':
             return inGroup ? { view: { mode: 'rename', groupId } } : list('rename');
         case 'collapse-group':
-            return inGroup && collapsed === false ? { action: 'collapse', groupId } : list('collapse');
+            return inGroup && collapsed === false ? { action: 'collapse', windowId, groupId } : list('collapse');
         case 'expand-group':
             return inGroup && collapsed === true ? { action: 'expand', groupId } : list('expand');
         case 'toggle-all-groups':

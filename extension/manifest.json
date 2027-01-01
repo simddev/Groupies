@@ -1,7 +1,7 @@
 {
   "manifest_version": 2,
   "name": "Groupies",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "description": "Keyboard shortcuts for Firefox tab groups. Create, rename, collapse, expand, move, unload, ungroup and close groups, jump between them, and move tabs in and out of them without touching the mouse.",
   "author": "simddev",
   "homepage_url": "https://github.com/simddev/Groupies",

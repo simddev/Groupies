@@ -1736,6 +1736,65 @@ def toggle_all_groups_held_down_counts_once(s):
 
 
 @test
+def collapsing_the_current_group_can_leave_it(s):
+    s.js("await setOption('leaveCollapsed', true);")
+    for before, used, do, after in (
+            # To the tab used last, wherever it is.
+            ('A B G{C* D} E', 'EBC', "command('collapse-group');", 'A B* G~{C D} E'),
+            ('A B G{C* D} E', 'BEC', "command('toggle-group-1');", 'A B G~{C D} E*'),
+            ('A G{B*} H{C D}', 'ADB', "command('toggle-group-1');", 'A G~{B} H{C D*}'),
+            # Not to one that does not show.
+            ('A G{B*} H~{C}', 'ACB', "command('collapse-group');", 'A* G~{B} H~{C}'),
+            # Another group is no reason to go.
+            ('A G{B*} H{C}', 'AB', "command('toggle-group-2');", 'A G{B*} H~{C}'),
+            ('A* G{B}', 'BA', "command('toggle-group-1');", 'A* G~{B}'),
+            # With all groups, only tabs outside of them still show.
+            ('A G{B*} H{C}', 'ACB', "command('toggle-all-groups');", 'A* G~{B} H~{C}'),
+            # Expanding them goes nowhere, and neither does a list.
+            ('A G~{B*} H~{C}', 'AB', "command('toggle-all-groups');", 'A G{B*} H{C}'),
+            ('A G{B} H{C*}', 'ABC', "command('-'); await openMenu(); await popupKeys('all', 'Enter'); await waitForPopupClosed();",
+             'A* G~{B} H~{C}')):
+        s.setup(before)
+        s.js(f"for (const n of args[0]) {{ gBrowser.selectedTab = tab(n); await sleep(60); }} {do}"
+             "await until(() => strip() === args[1], args[1]).catch(() => {}); await sleep(200);", used, after)
+        s.expect(after, (before, used, do))
+
+
+@test
+def leaving_a_collapsed_group_opens_a_tab_when_there_is_none(s):
+    # As Firefox did when it left the group by itself, up to version 141.
+    s.js("await setOption('leaveCollapsed', true);")
+    for before, do, after in (
+            ('G{A* B}', 'collapse-group', 'G~{A B} +*'),
+            ('G{A* B} H~{C}', 'toggle-group-1', 'G~{A B} H~{C} +*'),
+            ('G{A*} H{B}', 'toggle-all-groups', 'G~{A} H~{B} +*')):
+        s.setup(before)
+        s.js("command(args[0]); await sleep(300);", do)
+        s.expect(after, do)
+    # A hidden tab is not there either.
+    s.setup('A G{B*}')
+    s.js("gBrowser.hideTab(tab('A')); command('collapse-group'); await sleep(300);")
+    s.expect('A G~{B} +*')
+
+
+@test
+def leaving_a_group_goes_with_collapsing_the_others(s):
+    s.js("for (const name of ['collapseOthers', 'leaveCollapsed']) await setOption(name, true);")
+    s.setup('A G{B*} H{C} I{D}')
+    s.js("for (const n of 'ADCB') { gBrowser.selectedTab = tab(n); await sleep(60); } command('collapse-group');")
+    s.expect('A G~{B} H{C*} I~{D}', 'Groupies goes to a group here')
+    s.js("await setOption('collapseAlways', true);")
+    s.setup('A G~{B} H{C D*}')
+    s.js("gBrowser.selectedTab = tab('A'); await sleep(60); gBrowser.selectedTab = tab('D'); await sleep(500);"
+         "command('collapse-group'); await sleep(500);")
+    s.expect('A* G~{B} H~{C D}')
+    s.js("command('toggle-group-2'); await sleep(500);")
+    s.expect('A* G~{B} H{C D}', 'expanding it does not go back')
+    s.js("command('group-1'); await sleep(500);")
+    s.expect('A G{B*} H~{C D}')
+
+
+@test
 def expand_picker_shows_the_toggle_shortcuts(s):
     # H is second in the window, though first in the list.
     s.setup('A* G{B} H~{C}')
@@ -2200,8 +2259,8 @@ def options_rejects_bad_combinations(s):
 
 @test
 def options_with_the_keyboard(s):
-    # Two checkboxes and one that is greyed out, then the shortcuts.
-    s.js("await openOptions(); for (let i = 0; i < 3; i++) press('Tab');"
+    # Three checkboxes and one that is greyed out, then the shortcuts.
+    s.js("await openOptions(); for (let i = 0; i < 4; i++) press('Tab');"
          "for (const key of ['Enter', ' ']) {"
          "  press(key); await optWait('Create', r => r.recording, 'recording');"
          "  press('Escape'); await optWait('Create', r => !r.recording && r.shortcut === 'Alt+Shift+N', 'the end');"
@@ -2386,7 +2445,8 @@ def options_opens_the_list_of_all_add_ons(s):
 def options_ask_name_setting(s):
     s.js("await setOption('askName', true); await openOptions();")
     state = s.js("return await optState();")
-    assert state['checks'] == {'askName': True, 'collapseOthers': False, 'collapseAlways': False}, state
+    assert state['checks'] == {'askName': True, 'collapseOthers': False, 'collapseAlways': False,
+                               'leaveCollapsed': False}, state
     s.js("await optClick('#askName', 0); await sleep(300);")
     stored = s.js("return getOption('askName');")
     assert stored is False, stored
@@ -2428,6 +2488,15 @@ def options_collapse_always_setting(s):
     s.js("await setOption('collapseOthers', false); await openOptions();")
     state = s.js("return await optState();")
     assert state['checks']['collapseAlways'] and state['greyedOut'] == greyed_out, state
+
+
+@test
+def options_leave_collapsed_setting(s):
+    s.js("await openOptions(); await optClick('#leaveCollapsed', 0); await sleep(300);")
+    assert s.js("return getOption('leaveCollapsed');") is True
+    s.setup('A G{B*}')
+    s.js("command('collapse-group'); await until(() => tab('A').selected, 'another tab');")
+    s.expect('A* G~{B}')
 
 
 # ── Default shortcuts ───────────────────────────────────────────────────────

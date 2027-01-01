@@ -87,7 +87,7 @@ async function startClean() {
   // The same command again within a second counts as a key held down. With
   // another one in between, even one that does not exist, it does not.
   command('none');
-  const settings = { askName: true, collapseOthers: false, collapseAlways: false };
+  const settings = { askName: true, collapseOthers: false, collapseAlways: false, leaveCollapsed: false };
   for (const [name, value] of Object.entries(settings)) {
     if ((await getOption(name) ?? value) !== value) await setOption(name, value);
   }

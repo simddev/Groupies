@@ -126,6 +126,17 @@ switch tabs as well, a moment after you arrive. Going to a tab that is in no gro
 changes nothing, and a group that you expand or collapse yourself stays that way
 until you switch tabs again.
 
+### Leaving the group you collapse
+
+When you collapse the group you are in, Firefox keeps your tab in sight next to the
+name of the group. To close the group completely, turn on **Go to another tab when
+Groupies collapses the group you are in**. That takes you to the tab you used last
+outside the group. Tabs of collapsed groups do not count, and when there is no other,
+a new tab opens.
+
+Expanding the group again does not take you back to it. **Ctrl+Shift** and its number
+do. When you click the name of a group to collapse it, you still stay on your tab.
+
 ## Tabs and groups
 
 ### New groups

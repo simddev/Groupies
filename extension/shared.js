@@ -4,7 +4,7 @@
 
 // Each has a checkbox on the settings page. collapseAlways does nothing without
 // collapseOthers.
-const DEFAULT_SETTINGS = { askName: true, collapseOthers: false, collapseAlways: false };
+const DEFAULT_SETTINGS = { askName: true, collapseOthers: false, collapseAlways: false, leaveCollapsed: false };
 
 const platform = browser.runtime.getPlatformInfo().then(info => info.os);
 
