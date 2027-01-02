@@ -2437,8 +2437,11 @@ def options_links_lead_to_sections_of_the_guide(s):
 
 @test
 def options_opens_the_list_of_all_add_ons(s):
+    # Firefox gives the list the focus once it has loaded. On a slow computer, it
+    # would otherwise come to the front in the middle of the next test.
     s.js("await openOptions(); await optClick('#firefox-editor', 0);"
-         "await until(() => gBrowser.selectedBrowser.currentURI.spec === 'about:addons', 'the list of Firefox');")
+         "const view = () => gBrowser.selectedBrowser.contentWindow?.gViewController?.currentViewId;"
+         "await until(() => view()?.startsWith('addons://shortcuts/'), 'the list of Firefox');")
 
 
 @test
